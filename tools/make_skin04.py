@@ -350,7 +350,7 @@ VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbBase": ("base_strip.pn
 VALUE_BOXES.update({"vbOnOffW": ("set_onoff.png", 2, 260, 48), "vbFollowW": ("set_follow.png", 3, 260, 48),
                     "vbPadBusW": ("set_padbus.png", 9, 260, 48), "vbLoopW": ("set_loop.png", 2, 260, 48),
                     "vbOutModeW": ("set_outmode.png", 2, 260, 48), "vbDivW": ("set_div.png", 8, 260, 48),
-                    "vbQuantW": ("set_quant.png", 3, 260, 48), "vbPBaseW": ("set_pbase.png", 73, 260, 48)})   # the SET page
+                    "vbQuantW": ("set_quant.png", 3, 260, 48), "vbKeyW": ("set_key.png", 61, 260, 48)})   # the SET page
 if DESKTOP:
     VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 108, 36)
     VALUE_BOXES["vbVoices"] = ("voices16_strip.png", 16, 108, 36)      # the desktop stacks up to 16 voices
@@ -521,13 +521,13 @@ def seq_tab(local_defs, page):
 # ---- the SET tab: the 1601 panel (Eugene 2026-12-06: "restyle the SET screen into 1601 interface style") ----------
 # Four framed sections like the VOICE page - OUTPUT / PLAY / NOTES / DYNAMICS, plus STATUS - with the panel's orange
 # value boxes and slider slots, bigger (SET has room). The Q-Link rows still follow the screen rows (SET_GRID).
-SET_GRID = [[P_VOLUME, P_FOLLOW, P_PBASE, P_VEL], [P_VOICE, P_PADBUS, P_QUANT, P_ACCENT],
+SET_GRID = [[P_VOLUME, P_FOLLOW, P_BASE, P_VEL], [P_VOICE, P_PADBUS, P_QUANT, P_ACCENT],
             [P_PORT, P_LOOP, P_GATE, P_HUM], [P_OUTMODE, P_DIV, P_DIAG, P_DIAG + 1]]
-SET_NAMES = {P_VOLUME: "VOLUME", P_FOLLOW: "FOLLOW", P_PBASE: "PAGE 1 BASE", P_VEL: "VELOCITY", P_VOICE: "VOICE",
+SET_NAMES = {P_VOLUME: "VOLUME", P_FOLLOW: "FOLLOW", P_BASE: "FOLLOW KEY", P_VEL: "VELOCITY", P_VOICE: "VOICE",
              P_PADBUS: "PAD BUS", P_QUANT: "QUANTIZE PITCH", P_ACCENT: "ACCENT VELOCITY", P_PORT: "MIDI OUT", P_LOOP: "LOOP SYNC",
              P_GATE: "GATE", P_HUM: "HUMANIZE", P_OUTMODE: "OUTPUTS", P_DIV: "STEP LENGTH", P_DIAG: "TRANSPORT", P_DIAG + 1: "ENGINE"}
 SET_BOXES = {P_VOICE: "vbOnOffW", P_PORT: "vbOnOffW", P_FOLLOW: "vbFollowW", P_PADBUS: "vbPadBusW", P_LOOP: "vbLoopW",
-             P_OUTMODE: "vbOutModeW", P_DIV: "vbDivW", P_QUANT: "vbQuantW", P_PBASE: "vbPBaseW"}      # choices: value boxes
+             P_OUTMODE: "vbOutModeW", P_DIV: "vbDivW", P_QUANT: "vbQuantW", P_BASE: "vbKeyW"}      # choices: value boxes
 SET_DISPLAY = {P_DIAG, P_DIAG + 1}                                 # read-only diagnostics
 SET_SLIDERS = {P_VOLUME, P_GATE, P_VEL, P_ACCENT, P_HUM}           # continuous: slider slots
 SET_W, SET_H = 260, 48
@@ -1155,7 +1155,7 @@ def main():
     value_strip(o("base_strip.png"), [note_name(n) for n in range(24, 85)], 108, 36, 17)
     for nm, labels in (("onoff", ["OFF", "ON"]), ("follow", ["OFF", "HOLD", "GATE"]), ("padbus", ["BUS %d" % n for n in range(1, 9)] + ["EDIT"]),
                        ("loop", ["FREE", "RESTART"]), ("outmode", ["MIX", "SEPARATE"]), ("div", DIVS), ("quant", ["FREE", "1 OCT", "2 OCT"]),
-                       ("pbase", [note_name(n) for n in range(12, 85)])):
+                       ("key", [note_name(n) for n in range(24, 85)])):
         value_strip(o(f"set_{nm}.png"), labels, 260, 48, 21)                # the SET page's value boxes
     make_set_background(o("bg_set.png"))
     value_strip(o("pbase_strip.png"), [note_name(n) for n in range(12, 85)], 108, 36, 17)

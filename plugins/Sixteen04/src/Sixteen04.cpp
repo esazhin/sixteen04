@@ -322,7 +322,7 @@ public:
         addParam(mpc::boolParam("voice", "Voice", true));
         addParam(mpc::boolParam("port", "MIDI Port", true));
         { std::vector<std::string> notes; for (int n = 24; n <= 84; ++n) notes.push_back(noteName(n));
-          addParam(mpc::choiceParam("base", "Base Note", notes, 60 - 24)); }   // index 0 = note 24
+          addParam(mpc::choiceParam("base", "Follow Key", notes, 60 - 24)); }  // index 0 = note 24: FOLLOW's home note (2026-12-06; was the unused Base Note)
         addParam(mpc::choiceParam("quant", "Quantize Pitch", { "Free", "1 Oct", "2 Oct" }, 2));
         addParam(mpc::choiceParam("div", "Step Length", kDivNames, 5));
         addParam(mpc::floatParam("gate", "Gate", 5.0f, 100.0f, 50.0f, "%", 0));
@@ -520,6 +520,7 @@ public:
             std::vector<float> b = defaults();
             b[kFollow] = 0; b[kQuant] = 2; b[kDiv] = 5;
             for (int p = 0; p < kPages; ++p) { b[kPageUse0 + p] = 1; b[kPageBase0 + p] = 59 - kPageBaseLo; }
+            b[kBase] = 59 - 24;                                               // FOLLOW KEY = the base
             const int chords[4][5] = { { 60, 64, 67, 72, 76 },      // C        C E G C E
                                        { 60, 62, 69, 74, 77 },      // Dm7/C    C D A D F
                                        { 59, 62, 67, 74, 77 },      // G7/B     B D G D F
@@ -533,6 +534,7 @@ public:
         // two 5/4 bars over it. Best around 130-150 BPM.
         std::vector<float> m = defaults();
         for (int p = 0; p < kPages; ++p) m[kPageBase0 + p] = 50 - kPageBaseLo;   // D2 on every page
+        m[kBase] = 50 - 24;                                                   // FOLLOW KEY = the base
         m[kQuant] = 2; m[kDiv] = 3;              // 2 OCT, 1/8
         m[kPageLane0 + 1] = 1; m[kPageDiv0 + 1] = 2;              // page 2 a lane at 1/4 (lanes always play)
         m[kGate] = 45; m[kFollow] = 0;
@@ -558,6 +560,7 @@ public:
             // Range D2..F#5 needs Quantize FREE (5 octaves, base C1 = MIDI 36). Best at 60-80 BPM.
             std::vector<float> c = defaults();
             for (int p = 0; p < kPages; ++p) c[kPageBase0 + p] = 36 - kPageBaseLo;   // C1
+            c[kBase] = 36 - 24;                                               // FOLLOW KEY = the base
             c[kQuant] = 0; c[kGate] = 90; c[kFollow] = 0;
             const int bass[8] = { 50, 45, 47, 42, 43, 38, 43, 45 };          // D3 A2 B2 F#2 G2 D2 G2 A2
             const int violin[8] = { 78, 76, 74, 73, 71, 69, 71, 73 };        // F#5 E5 D5 C#5 B4 A4 B4 C#5
@@ -574,6 +577,7 @@ public:
             // Best at 90-110 BPM.
             std::vector<float> e = defaults();
             for (int p = 0; p < kPages; ++p) e[kPageBase0 + p] = 52 - kPageBaseLo;   // E3
+            e[kBase] = 52 - 24;                                               // FOLLOW KEY = the base
             e[kQuant] = 2; e[kDiv] = 5; e[kPageUse0 + 1] = 1; e[kGate] = 60; e[kFollow] = 0;   // pages 1 + 2 chained
             //                      E5  D#5 E5  B4  D5  C5 | A4  E3  A3  C4  E4  A4 | B4  E3  G#3 E4  G#4 B4 | C5  E3  A3  E4  E5  D#5
             const int notes[24] = { 76, 75, 76, 71, 74, 72,  69, 52, 57, 60, 64, 69,  71, 52, 56, 64, 68, 71,  72, 52, 57, 64, 76, 75 };
@@ -597,6 +601,7 @@ public:
             k[kFollow] = 1; k[kQuant] = 2; k[kDiv] = 3; k[kGate] = 55;
             const int base[4] = { 59, 59, 35, 47 };                          // B2 theme, B0 bass, B1 stabs + sparkle
             for (int p = 0; p < kPages; ++p) { k[kPageBase0 + p] = (float)(base[p] - kPageBaseLo); k[kPageLock0 + p] = 1; }
+            k[kBase] = (float)(59 - 24);                                     // FOLLOW KEY B2: B minor
             k[kPageUse0 + 0] = 1; k[kPageUse0 + 1] = 1;
             // theme: 0 = tie (held), MIDI notes otherwise; accents on each bar's first note
             //  | B  C# D  E  F# D  F#  ~ | E# C# E#  ~  E  C  E  ~ | B  C# D  E  F# D  F# B | A  F# D  F#  A  ~  ~  ~ |
@@ -688,7 +693,8 @@ public:
             std::vector<float> w = defaults();
             w[kFollow] = 0; w[kQuant] = 2; w[kDiv] = 3; w[kGate] = 60; w[kHumanize] = 8;
             const int wbase[4] = { 57, 57, 62, 34 };                         // A3 lead, D4 arpeggio, Bb1 bass + pad
-            for (int pg = 0; pg < kPages; ++pg) { w[kPageBase0 + pg] = (float)(wbase[pg] - kPageBaseLo); w[kPageUse0 + pg] = pg < 2 ? 1.0f : 0.0f; }
+            for (int pg = 0; pg < kPages; ++pg) { w[kPageBase0 + pg] = (float)(wbase[pg] - kPageBaseLo); w[kPageUse0 + pg] = pg < 2 ? 1.0f : 0.0f; w[kPageLock0 + pg] = 1; }
+            w[kBase] = (float)(62 - 24);                                     // FOLLOW KEY D3: D minor (pads transpose from D, every page LOCKed)
             //                 | Dm                       | Bb                       | F                        | C                        |
             const int wlead[32] = { 77, 62, 76, 62, 74, 62, 69, 62,  77, 58, 74, 58, 72, 58, 74, 58,  81, 57, 79, 57, 77, 57, 72, 57,  76, 60, 74, 60, 76, 60, 79, 60 };
             for (int g = 0; g < 32; ++g) { setNote(w, g, wlead[g], 57, 24); w[kBus0 + g] = 2; w[kPlay0 + g] = g % 8 == 0 ? 1.0f : 2.0f; }
@@ -761,6 +767,7 @@ public:
                 std::vector<float> c = defaults();
                 c[kFollow] = 0; c[kQuant] = 2; c[kDiv] = 5; c[kGate] = 55;
                 for (int pg = 0; pg < kPages; ++pg) c[kPageBase0 + pg] = (float)(33 - kPageBaseLo);   // A1
+                c[kBase] = (float)(33 - 24);                                  // FOLLOW KEY A1
                 //                  A   A   A'  -   C   A   C'  A   G   A   E'  -   D   A   A'  G      (-1 = rest)
                 const int acid[16] = { 0,  0, 12, -1,  3,  0, 15,  0, 10,  0, 19, -1,  5,  0, 12, 10 };
                 const bool acc[16] = { 1,  0,  0,  0,  0,  0,  1,  0,  0,  0,  1,  0,  0,  0,  1,  0 };
@@ -789,6 +796,7 @@ public:
                 std::vector<float> c = defaults();
                 c[kFollow] = 0; c[kQuant] = 2; c[kDiv] = 3; c[kGate] = 85;
                 for (int pg = 0; pg < kPages; ++pg) c[kPageBase0 + pg] = (float)(33 - kPageBaseLo);   // A1
+                c[kBase] = (float)(33 - 24);                                  // FOLLOW KEY A1
                 const int riff[16] = { 0, 0, 12, 0,  8, 8, 12, 8,  10, 10, 15, 10,  7, 7, 12, 5 };
                 for (int g = 0; g < 16; ++g) { c[kBus0 + g] = 2; c[kPitch0 + g] = (float)riff[g] / 24.0f; c[kPlay0 + g] = (g % 4 == 0) ? 1.0f : 2.0f; }
                 voice(c, 0, kIdxWave, 2); voice(c, 0, kIdxAttack, 3); voice(c, 0, kIdxDecay, 450); voice(c, 0, kIdxSustain, 60); voice(c, 0, kIdxRelease, 250);
@@ -816,7 +824,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 200;                 // 0.2.0
+        i.version = 201;                 // 0.2.1
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
@@ -1109,16 +1117,21 @@ private:
     int playMode(int i) const { return 2 - getInt(kPlay0 + i); }                         // 0 play, 1 accent, 2 tie
     bool muted(int i) const { return getBool(kPageMute0 + i / 16) || getBool(kStageMute0 + i / 8); }   // runs, silent
     int busOf(int i) const { int l = busLine(i); return l == 0 ? 1 : l == 1 ? 2 : getInt(kStageBus0 + i / 8) + 1; }
-    // Each page has its own BASE NOTE (bass on one page, lead on another). Follow transposes every page together by
-    // how far the key is from C3 (60): with all pages at C3 that is the old "the sequence starts on the key".
-    // Follow (Eugene 2026-12-05): an unlocked page's base becomes the key pressed; a LOCKed page keeps its register. The key's note moves by whole octaves to the one copy in
-    // the octave from the page's BASE NOTE up (bass based A0: C2 -> C1; a part based A2: C3 stays C3).
+    // FOLLOW (Eugene 2026-12-05, clarified 2026-12-06): an UNLOCKED page starts on the key pressed (it collapses onto
+    // it: the played note is the new base). A LOCKed page keeps its register and TRANSPOSES: it moves by the interval
+    // from the FOLLOW KEY (the song's home note, the old unused Base Note parameter) to the key pressed, by whole
+    // octaves into the octave from its own BASE NOTE up. So locked parts keep their relationships (Dream Wings: lead
+    // on A, arpeggio on D, bass on Bb, home D - before, every locked page started on the key's note, which only
+    // transposes when all pages sit on the same note: "a mess"). Eugene's example, home A: bass A0 / part A2 /
+    // high A3, C2 pressed -> C1 / C3 / C4.
+    int followKey() const { return getInt(kBase) + 24; }
     int base(int page) const
     {
         const int f = followBase_.load(std::memory_order_relaxed), own = getInt(kPageBase0 + page) + kPageBaseLo;
         if (f < 0) return own;
-        if (getBool(kPageLock0 + page)) return own + ((f - own) % 12 + 12) % 12;
-        return f;                                          // unlocked: the page starts on the key (Eugene 2026-12-05)
+        if (!getBool(kPageLock0 + page)) return f;           // unlocked: the page starts on the key
+        const int d = f - followKey();
+        return own + (d % 12 + 12) % 12;
     }
     int rangeSemis() const { return getInt(kQuant) == 0 ? 60 : getInt(kQuant) == 1 ? 12 : 24; }
     int noteForValue(float v, int b) const

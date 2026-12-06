@@ -34,13 +34,14 @@ int main()
     p.formatValue(P::kPageRange0 + 1, 0, t); CHECK(t == "C1-C3", "page 2 range %s", t.c_str());
     p.set(P::kQuant, 1); p.formatValue(P::kPageRange0 + 1, 0, t); CHECK(t == "C1-C2", "1 OCT range %s", t.c_str());
     p.set(P::kQuant, 2);
-    // Follow: E3 (64) pressed -> every unlocked page starts on E3, whatever its own base
+    // Follow: E3 (64) pressed -> every UNLOCKED page starts on E3, whatever its own base (Eugene 2026-12-05)
     p.followBase_ = 64;
     CHECK(p.base(0) == 64 && p.base(1) == 64 && p.base(2) == 64, "unlocked pages start on the key E3 (%d %d %d)", p.base(0), p.base(1), p.base(2));
     p.followBase_ = -1;
     // LOCK: Eugene's example. Bass based A0 (21), a part based A2 (45), high based A3 (57); C2 (36) / C3 (48) pressed
     {
         P L; for (int k = 0; k < 3; ++k) L.set(P::kPageLock0 + k, 1.0f);
+        L.set(P::kBase, 45 - 24);                                     // FOLLOW KEY A2: the song is in A
         L.set(P::kPageBase0 + 0, 21 - kPageBaseLo); L.set(P::kPageBase0 + 1, 45 - kPageBaseLo); L.set(P::kPageBase0 + 2, 57 - kPageBaseLo);
         L.set(P::kPageBase0 + 3, 60 - kPageBaseLo);                  // page 4 not locked: follows the key as before
         L.followBase_ = 36;
@@ -49,18 +50,37 @@ int main()
         CHECK(L.base(2) == 60, "high A3, C2 pressed -> C4 (got %d)", L.base(2));
         CHECK(L.base(3) == 36, "unlocked C3 page, C2 pressed -> C2 (got %d)", L.base(3));
         L.followBase_ = 48;
-        CHECK(L.base(1) == 48, "A2 part, C3 pressed -> C3, no transposition (got %d)", L.base(1));
+        CHECK(L.base(1) == 48, "A2 part, C3 pressed -> C3 (got %d)", L.base(1));
+        L.followBase_ = 45;
+        CHECK(L.base(0) == 21 && L.base(1) == 45 && L.base(2) == 57, "the FOLLOW KEY itself: no transposition");
         for (int key = 0; key < 128; ++key)
         {
             L.followBase_ = key;
             for (int pg = 0; pg < 3; ++pg)
             {
                 const int own = L.getInt(P::kPageBase0 + pg) + kPageBaseLo, b = L.base(pg);
-                CHECK(b >= own && b < own + 12 && (b - key) % 12 == 0, "lock: key %d page %d -> %d", key, pg + 1, b);
+                CHECK(b >= own && b < own + 12 && ((b - own) - (key - 45)) % 12 == 0, "lock: key %d page %d -> %d", key, pg + 1, b);
             }
         }
         L.followBase_ = -1;
         CHECK(L.base(0) == 21, "Follow off / no key: the page's own base");
+    }
+    {   // Dream Wings (2026-12-06, "instead of transposing it is just getting messy"): FOLLOW KEY D, every page locked;
+        // a pad on E (any octave) moves every page up 2 - lead A3 -> B3, arpeggio D4 -> E4, bass + pad Bb1 -> C2
+        P d; int prog = -1; for (int i = 0; i < d.numPrograms(); ++i) if (std::string(d.programName(i)) == "Dream Wings") prog = i;
+        CHECK(prog >= 0, "Dream Wings missing");
+        if (prog >= 0)
+        {
+            d.setProgram(prog); d.set(P::kFollow, 1.0f);
+            int own[4]; for (int pg = 0; pg < 4; ++pg) own[pg] = d.base(pg);
+            for (int key : { 40, 52, 64, 76 })                       // E1, E2, E3, E4: the same move
+            {
+                d.followBase_ = key;
+                for (int pg = 0; pg < 4; ++pg) CHECK(d.base(pg) == own[pg] + 2, "Dream Wings, E pressed (%d): page %d %d -> %d, want +2", key, pg + 1, own[pg], d.base(pg));
+            }
+            d.followBase_ = 62;
+            for (int pg = 0; pg < 4; ++pg) CHECK(d.base(pg) == own[pg], "Dream Wings, D pressed: page %d moved", pg + 1);
+        }
     }
     // played notes through the engine: 4 chained pages, record what each page's first step sends
     P q; for (int k = 0; k < 4; ++k) q.set(P::kPageUse0 + k, 1.0f);
