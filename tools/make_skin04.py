@@ -14,15 +14,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "sdk", "tools"))
 from gen_ui import Obj, dump_json   # ordered JSON writer that keeps the overlay's duplicate "version" keys
 OUT = os.path.join(HERE, "..", "plugins", "Sixteen04", "skins")
-# --desktop: the desktop (CLAP) build's variant - the same skin plus its extra controls (FILTER MODEL per bus).
+# --desktop: the desktop (CLAP) build's variant - the same skin plus its extra controls (FILTER MODEL, ANALOG per bus; 16 stack voices).
 # Only the files that differ are kept, in desktop/skin_desktop/ (laid over the MPC skin by desktop/tools/pack_skin.py).
 DESKTOP = "--desktop" in sys.argv
 DESKTOP_OUT = os.path.join(HERE, "..", "desktop", "skin_desktop")
-DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
+DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
 P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
 FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
-FMODEL_LABELS = ["CLEAN (MPC)", "OB-X 12 dB", "OB-X 24 dB", "LADDER", "DIODE (303)", "K35 (MS-20)", "WARM", "SURGE CLASSIC"]
-FMODEL_Y = 522                    # VOICE right column, under the LFO
+FMODEL_SHORT = ["CLEAN", "OB-X 12", "OB-X 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]   # the half-width box (the list: FMODELS)
+P_ANALOG0 = 1260                  # desktop only: per bus ANALOG 0-100 % (src/Sixteen04.cpp kAnalog0)
+FMODEL_Y = 522                    # VOICE right column, under the LFO: FILTER MODEL | ANALOG
 
 # ---- parameter indices (src/Sixteen04.cpp) ---------------------------------
 (P_VOLUME, P_LAYER, P_ORDER, P_STEPBTN, P_RESETBTN, P_VOICE, P_PORT, P_BASE, P_QUANT, P_DIV, P_GATE, P_FOLLOW,
@@ -341,7 +342,8 @@ VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbBase": ("base_strip.pn
                "vbBlendWave": ("blendwave_strip.png", 6, 108, 36), "vbLfoShape": ("lfoshape_strip.png", 6, 108, 36),
                "vbLfoSync": ("lfosync_strip.png", 11, 108, 36)}
 if DESKTOP:
-    VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 224, 36)
+    VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 108, 36)
+    VALUE_BOXES["vbVoices"] = ("voices16_strip.png", 16, 108, 36)      # the desktop stacks up to 16 voices
 
 def value_box(img, frames, w, h):
     """A value box: shows the value (film strip), tap / Enter opens the MPC's KNOB pop-up (works for plugins; the
@@ -694,7 +696,11 @@ def voice_tab(local_defs, bus):
                                                  "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHAPE0 + bus}"}, (PX + 166, 50, 70, 36)))
     vbox(kids, "lfo shape", "vbLfoShape", plfo(bus, 0), (PX, LFO_ROWS[0] + 16, 108, 36))
     if DESKTOP:                                           # the Surge filter models (desktop): tap = the list, wheel = step
-        vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 224, 36))
+        vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 108, 36))
+        kids.append(entry(f"slider {P_ANALOG0 + bus}", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX + 116, FMODEL_Y, 108, 36), focus="Yes",
+                          remap=[{"key": "Data", "value": f"Parameter {P_ANALOG0 + bus}"}]))
+        kids.append(entry(f"readout {P_ANALOG0 + bus}", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "right verticallyCentred"),
+                                                              "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_ANALOG0 + bus}"}, (PX + 168, FMODEL_Y - 18, 56, 16)))
     vbox(kids, "lfo sync", "vbLfoSync", plfo(bus, 1), (PX + 116, LFO_ROWS[0] + 16, 108, 36))
     kids.append(entry("lfo rate", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX, LFO_ROWS[1] + 16, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {plfo(bus, 2)}"}]))
@@ -985,7 +991,7 @@ def main():
         d_.text((PX, 334), "LFO", font=font(11), fill=WHITE)
         for (x, y, t) in ((PX, LFO_ROWS[0], "SHAPE"), (PX + 116, LFO_ROWS[0], "SYNC"), (PX, LFO_ROWS[1], "RATE (FREE)"), (PX + 116, LFO_ROWS[1], "ON EACH NOTE")):
             d_.text((x, y), t, font=font(10), fill=ORANGE)
-        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
+        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE); d_.text((PX + 116, FMODEL_Y - 16), "ANALOG", font=font(10), fill=ORANGE)
         for j, t in enumerate((f"LFO {b+1} feeds SHAPE {b+1} (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
             d_.text((PX, (568 if DESKTOP else 506) + (13 if DESKTOP else 16) * j), t, font=font(10, bold=False), fill=GREY)
         img_.save(o(f"bg_voice{b+1}.png"))
@@ -1104,11 +1110,12 @@ def main():
     value_strip(o("div_strip.png"), DIVS, 108, 36, 17)
     value_strip(o("slen_strip.png"), DIVS, 76, 24, 13)
     value_strip(o("voices_strip.png"), [str(k) for k in range(1, 9)], 108, 36, 17)
+    if DESKTOP: value_strip(o("voices16_strip.png"), [str(k) for k in range(1, 17)], 108, 36, 17)
     value_strip(o("interval_strip.png"), ["+%d st" % k for k in range(13)], 108, 36, 17)
     value_strip(o("blendwave_strip.png"), ["SINE", "TRI", "SAW", "SQUARE", "PULSE", "NOISE"], 108, 36, 15)
     value_strip(o("lfoshape_strip.png"), LFO_SHAPES, 108, 36, 15)
     value_strip(o("lfosync_strip.png"), LFO_SYNCS, 108, 36, 15)
-    if DESKTOP: value_strip(o("fmodel_strip.png"), FMODEL_LABELS, 224, 36, 16)
+    if DESKTOP: value_strip(o("fmodel_strip.png"), FMODEL_SHORT, 108, 36, 16)
     make_button(o("tg_retrig_on.png"), 108, 36, "RETRIG", True, fs=13); make_button(o("tg_retrig_off.png"), 108, 36, "FREE RUN", False, fs=13)
     for pg in range(PAGES):
         im = Image.new("RGBA", (220, 14), (0, 0, 0, 0)); ImageDraw.Draw(im).text((0, 0), f"PAGE {pg+1}", font=font(10), fill=ORANGE + (255,))

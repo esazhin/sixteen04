@@ -82,7 +82,11 @@ inline float stackPan(int k, int nv, float s)
 // Per-bus voice STACK (Eugene 2026-12-05): up to 8 oscillators per bus; voice k plays the note + k x INTERVAL
 // semitones ("climb": +12 octave towers, +7 stacked fifths), DETUNE spreads them in cents; every voice plays the
 // same blend of the main WAVE and the BLEND WAVE (BLEND = how much of the second).
+#ifdef SIXTEEN04_DESKTOP
+constexpr int kSP = 5, kMaxStack = 16;                  // desktop: 16, like a UB-Xa in unison (the MPC: 8)
+#else
 constexpr int kSP = 5, kMaxStack = 8;
+#endif
 // FILTER envelope (Eugene 2026-12-05: "second page for ADSR - this will be filter envelope"): its own ADSR per bus drives
 // ENV AMT (and the accent sweep). Defaults = the bus's amp envelope, so a bus sounds as it did with one envelope.
 constexpr int kFEP = 4;
@@ -283,7 +287,8 @@ public:
                                             //   2026-12-06: the touched fader moved freely; the lit cap sat above / below it)
 #ifdef SIXTEEN04_DESKTOP
         kFModel0 = kPitchShown0 + kSteps,   // desktop only, per bus: FILTER MODEL (CLEAN = the MPC's filter, or a Surge model)
-        kNumParams = kFModel0 + kBuses
+        kAnalog0 = kFModel0 + kBuses,       //   per bus: ANALOG 0-100 % (stack voices differ, drift, sum saturates)
+        kNumParams = kAnalog0 + kBuses
 #else
         kNumParams = kPitchShown0 + kSteps
 #endif
@@ -451,6 +456,7 @@ public:
             for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
 #ifdef SIXTEEN04_DESKTOP
             for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), sixteen04hq::modelNames(), 0));
+            for (int b = 0; b < kBuses; ++b) addParam(mpc::floatParam(n1("analog%d", b).c_str(), n1("B%d Analog", b).c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
 #endif
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
@@ -757,6 +763,23 @@ public:
                 c[kVolume] = 0.85f;                                          // (0..1)
                 addProgram("Acid Wings", c);
             }
+            {   // SIXTEEN VOICES (original, 2026-12-06): one bus, a 16-voice unison stack in the analog manner - each voice
+                // its own OB-X 24 dB filter, ANALOG 45 % (voice-card tolerances, drift, a saturating sum), spread wide.
+                // A minor eighths over A1 / F / G / E; the filter envelope gives every note a little bite.
+                std::vector<float> c = defaults();
+                c[kFollow] = 0; c[kQuant] = 2; c[kDiv] = 3; c[kGate] = 85;
+                for (int pg = 0; pg < kPages; ++pg) c[kPageBase0 + pg] = (float)(33 - kPageBaseLo);   // A1
+                const int riff[16] = { 0, 0, 12, 0,  8, 8, 12, 8,  10, 10, 15, 10,  7, 7, 12, 5 };
+                for (int g = 0; g < 16; ++g) { c[kBus0 + g] = 2; c[kPitch0 + g] = (float)riff[g] / 24.0f; c[kPlay0 + g] = (g % 4 == 0) ? 1.0f : 2.0f; }
+                voice(c, 0, kIdxWave, 2); voice(c, 0, kIdxAttack, 3); voice(c, 0, kIdxDecay, 450); voice(c, 0, kIdxSustain, 60); voice(c, 0, kIdxRelease, 250);
+                voice(c, 0, kIdxCutoff, 42); voice(c, 0, kIdxRes, 22); voice(c, 0, kIdxEnvAmt, 38); voice(c, 0, kIdxAccent, 40); voice(c, 0, kIdxLevel, 80);
+                voice(c, 0, kIdxKeyTrk, 40);
+                c[kStack0 + 0 * kSP + kStVoices] = 16; c[kStack0 + 0 * kSP + kStDetune] = 18; c[kSpread0 + 0] = 160;
+                c[kFModel0 + 0] = 2; c[kAnalog0 + 0] = 45;                   // OB 24, ANALOG 45 %
+                sends(c, 0, 0, 10, 0, 22);
+                c[kRvSize] = 60; c[kRvRet] = 35; c[kChRet] = 30;
+                addProgram("Sixteen Voices", c);
+            }
 #endif
         }
     }
@@ -788,13 +811,31 @@ public:
             v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate); v.filt.setSampleRate(sampleRate); v.filtR.setSampleRate(sampleRate);
             v.lowCut.setSampleRate(sampleRate); v.lowCutR.setSampleRate(sampleRate);
             for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
+#ifdef SIXTEEN04_DESKTOP
+            v.sf.setSampleRate(sampleRate);
+            for (auto& f : v.lowCutK) f.setSampleRate(sampleRate);
+#endif
         }
+#ifdef SIXTEEN04_DESKTOP
+        for (int b = 0; b < kBuses; ++b)                  // the voices' tolerances: fixed, the same every time it loads
+        {
+            uint32_t r = 0x2545F491u * (uint32_t)(b + 1);
+            auto u = [&r] { r = r * 1664525u + 1013904223u; return (float)(r >> 8) / 8388608.0f - 1.0f; };   // -1..1
+            for (int k = 0; k < kMaxStack; ++k) { Voice& v = voices_[b]; v.tolSemi[k] = u(); v.tolCut[k] = u(); v.tolLvl[k] = u(); v.driftTo[k] = u(); v.drift[k] = v.driftTo[k]; }
+        }
+#endif
         (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
         drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
     }
     void reset() override
     {
-        for (Voice& v : voices_) { v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset(); }
+        for (Voice& v : voices_)
+        {
+            v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset();
+#ifdef SIXTEEN04_DESKTOP
+            v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
+#endif
+        }
         drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
     }
@@ -1290,6 +1331,13 @@ private:
         bool accent = false;
         mpc::dsp::Biquad eqLo, eqHi;
         MainFilter filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
+#ifdef SIXTEEN04_DESKTOP
+        // a filter per stack voice (like a polysynth in unison), and what ANALOG scales: each voice's fixed
+        // "component tolerance" (-1..1: tuning, cutoff, level; set once per bus, like voice cards) and its slow drift
+        sixteen04hq::StackFilter sf; mpc::dsp::SVF lowCutK[kMaxStack];
+        float tolSemi[kMaxStack] = {}, tolCut[kMaxStack] = {}, tolLvl[kMaxStack] = {};
+        float drift[kMaxStack] = {}, driftTo[kMaxStack] = {}; int driftLeft[kMaxStack] = {};
+#endif
     };
     float vset(int b, int k) const { return get(kBusVoice0 + b * kVP + k); }   // bus b's voice setting k (plain)
 
@@ -1309,7 +1357,11 @@ private:
         // up to -16 dB at the onset and 30 dB of swing with 8 voices; "severe phase issues", 2026-12-06).
         if (!v.env.isActive())
         {
+#ifdef SIXTEEN04_DESKTOP
+            const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f && get(kAnalog0 + b) < 0.5f;   // ANALOG: free-running
+#else
             const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f;
+#endif
             for (int k = 0; k < kMaxStack; ++k)
             {
                 phRng_ = phRng_ * 1664525u + 1013904223u;                // its own generator: the sequencer's RND stays put
@@ -1359,11 +1411,28 @@ private:
             auto st = [&](int k) { return get(kStack0 + b * kSP + k); };
             const float detune = st(kStDetune), interval = std::round(st(kStInterval));
             // VOICES on one pitch (no DETUNE, no INTERVAL) are copies: render one (2026-12-06: they combed, up to -17 dB)
+#ifdef SIXTEEN04_DESKTOP
+            // ANALOG (2026-12-06, "borrow from the analog world" - a UB-Xa in unison): 0 = the clean stack; up from there
+            // every voice gets its own small tuning / cutoff / level offset and a slow random drift, the stack sums
+            // louder and the sum saturates softly. With ANALOG up, voices on one pitch are no longer copies.
+            const float analog = get(kAnalog0 + b) / 100.0f;
+            const int nv = detune < 0.5f && interval == 0.0f && analog < 0.005f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
+#else
             const int nv = detune < 0.5f && interval == 0.0f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
+#endif
             const float blend = st(kStBlend) / 100.0f;
             const int wave = (int)std::lround(p[kIdxWave]), waveB = (int)std::lround(st(kStBlendWave));
             const bool noiseA = wave == 5, noiseB = waveB == 5, useB = blend > 0.001f;
+#ifdef SIXTEEN04_DESKTOP
+            // level: 1 / sqrt(N) keeps a clean stack at one voice's level; ANALOG lets it grow (to N^-1/4: 16 voices +6 dB)
+            const float wA = 1.0f - blend, wB = blend, stackGain = std::pow((float)nv, -0.5f + 0.25f * analog);
+            float lvlK[kMaxStack];                        // each voice's level into its filter (ANALOG: +-1 dB at 100 %)
+            for (int k = 0; k < nv; ++k) lvlK[k] = stackGain * (1.0f + 0.12f * analog * v.tolLvl[k]);
+            const float driftK = 1.0f - std::exp(-16.0f / (0.35f * sr_));   // drift glides (16-sample ticks)
+            const float satD = 1.0f + 2.0f * analog;      // the sum's soft saturation (none at 0)
+#else
             const float wA = 1.0f - blend, wB = blend, stackGain = 1.0f / std::sqrt((float)nv);
+#endif
             float offs[kMaxStack];                        // each voice's pitch offset in semitones
             // stereo: equal-power pan per voice, scaled so a centred voice gives 1 / 1 (= the old mono level)
             const float spreadS = get(kSpread0 + b) / 100.0f;
@@ -1395,6 +1464,10 @@ private:
             const bool modeJack = R.n[kDMode + b] > 0;
             const float drv = 1.0f + 9.0f * p[kIdxDrive] / 100.0f;
             v.lowCut.setDrive(drv); v.lowCutR.setDrive(drv); v.filt.setDrive(1.0f); v.filtR.setDrive(1.0f);
+#ifdef SIXTEEN04_DESKTOP
+            for (int k = 0; k < nv; ++k) v.lowCutK[k].setDrive(drv);
+            v.sf.setDrive(1.0f);
+#endif
             using FM = mpc::dsp::SVF::Mode;
             const bool eq = std::fabs(p[kIdxEqLow]) > 0.05f || std::fabs(p[kIdxEqHigh]) > 0.05f;
             if (eq)
@@ -1425,7 +1498,19 @@ private:
                     levelNow = std::min(2.0f, std::max(0.0f, 1.0f + sum(kDLevel + b, i)));
                     for (int k = 0; k < nv; ++k)
                     {
+#ifdef SIXTEEN04_DESKTOP
+                        // drift: each oscillator wanders to a new random spot every 0.3-1.5 s (+-6 cents at 100 %),
+                        // on top of its fixed tuning offset (+-4 cents): beats never repeat, nothing cancels for long
+                        if (--v.driftLeft[k] <= 0)
+                        {
+                            phRng_ = phRng_ * 1664525u + 1013904223u; v.driftTo[k] = (float)(phRng_ >> 8) / 8388608.0f - 1.0f;
+                            phRng_ = phRng_ * 1664525u + 1013904223u; v.driftLeft[k] = (int)((0.3f + 1.2f * (float)(phRng_ >> 8) / 16777216.0f) * sr_ / 16.0f);
+                        }
+                        v.drift[k] += (v.driftTo[k] - v.drift[k]) * driftK;
+                        const float hz = mpc::noteToHz(v.cur + offs[k] + pm + analog * (0.04f * v.tolSemi[k] + 0.06f * v.drift[k]));
+#else
                         const float hz = mpc::noteToHz(v.cur + offs[k] + pm);
+#endif
                         v.osc[k].setFrequency(hz); v.osc[k].set(wave, shapeNow);
                         if (useB) { v.oscB[k].setFrequency(hz); v.oscB[k].set(waveB, shapeNow); }
                     }
@@ -1439,12 +1524,35 @@ private:
                     const float w = std::min(1.0f, std::max(0.0f, (modeNow - 0.4f) / 0.2f));   // resonance: main -> low cut
                     const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
 #ifdef SIXTEEN04_DESKTOP
-                    v.filt.setModel(getInt(kFModel0 + b)); v.filtR.setModel(getInt(kFModel0 + b));
-                    v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi, res * (1.0f - w)); v.filtR.set(hi, rHi, res * (1.0f - w));
+                    v.sf.setModel(getInt(kFModel0 + b));
+                    for (int k = 0; k < nv; ++k)                  // each voice its own filter (ANALOG: cutoff +-0.12 oct)
+                    {
+                        const float hk = std::min(0.45f * sr_, hi * std::exp2(0.12f * analog * v.tolCut[k]));
+                        v.lowCutK[k].set(lo, rLo); v.sf.set(k, hk, rHi, res * (1.0f - w));
+                    }
 #else
                     v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi); v.filtR.set(hi, rHi);
 #endif
                 }
+#ifdef SIXTEEN04_DESKTOP
+                // every voice through its own low cut and main filter, then panned (one shared noise, split evenly)
+                const float nz = (noiseA || (useB && noiseB)) ? v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f)) / (float)nv : 0.0f;
+                float xs[kMaxStack];
+                for (int k = 0; k < nv; ++k)
+                {
+                    float o = 0.0f;
+                    if (!noiseA) o += wA * v.osc[k].process();
+                    if (useB && !noiseB) o += wB * v.oscB[k].process();
+                    xs[k] = v.lowCutK[k].process(o * lvlK[k] + nz, FM::Highpass);
+                }
+                v.sf.process(xs, nv, FM::Lowpass);
+                float x = 0.0f, xr = 0.0f;
+                if (stereo) for (int k = 0; k < nv; ++k) { x += xs[k] * gL[k]; xr += xs[k] * gR[k]; }
+                else { for (int k = 0; k < nv; ++k) x += xs[k]; xr = x; }
+                if (eq) { x = v.eqHi.process(v.eqLo.process(x)); if (stereo) xr = v.eqHiR.process(v.eqLoR.process(xr)); else xr = x; }
+                x *= e * gain; xr *= e * gain;
+                if (analog > 0.005f) { x = std::tanh(satD * x) / satD; xr = std::tanh(satD * xr) / satD; }   // the mixer / VCAs pile up
+#else
                 float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
                 for (int k = 0; k < nv; ++k)
                 {
@@ -1470,6 +1578,7 @@ private:
                     xr *= e * gain;
                 }
                 else v.filtR.process(v.lowCutR.process(src, FM::Highpass), FM::Lowpass);        // keep the right filter in step, so spreading later doesn't click
+#endif
                 if (dL) dL[i] += x;
                 if (dR) dR[i] += xr;
                 for (int q = 0; q < 4; ++q)

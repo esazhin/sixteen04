@@ -236,7 +236,7 @@ bool pInit(const clap_plugin_t* p)
             const std::string B = "B" + std::to_string(b) + " ", sec = "Bus " + std::to_string(b);
             page(sec, B + "Sound", { B + "Wave", B + "Cutoff", B + "Resonance", B + "Env Amt", B + "Attack", B + "Decay", B + "Sustain", B + "Release" });
             page(sec, B + "Filter", { B + "Filter Model", B + "Filter", B + "Drive", B + "Accent", B + "Key Trk", B + "Shape", B + "Glide", B + "Level" });
-            page(sec, B + "Stack / LFO", { B + "Voices", B + "Detune", B + "Interval", B + "Blend Wave", B + "Blend", B + "Spread", B + "LFO Rate", B + "LFO Shape" });
+            page(sec, B + "Stack", { B + "Voices", B + "Detune", B + "Interval", B + "Spread", B + "Analog", B + "Blend Wave", B + "Blend", B + "LFO Rate" });
         }
         page("Effects", "FX", { "Drive", "Chorus Depth", "Delay Time", "Delay Feedback", "Reverb Size", "Reverb Damp", "Delay Return", "Reverb Return" });
         page("Effects", "FX 2", { "Drive Return", "Drive Tone", "Chorus Rate", "Chorus Return", "Delay Tone", "Reverb Pre-Delay", "Drive Low Cut", "FX Mode" });

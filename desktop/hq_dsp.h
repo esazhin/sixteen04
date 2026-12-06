@@ -108,6 +108,92 @@ private:
     float note_ = 0.0f, raw_ = 0.0f;
 };
 
+// A FILTER PER STACK VOICE (2026-12-06, "borrow from the analog world"): like a polysynth in unison, each of up to
+// 16 voices goes through its own filter - same model, its own cutoff (ANALOG gives each voice a slightly different
+// one), its own state, so the voices ring and shift phase differently instead of sharing one filter. The Surge models
+// run four voices per SIMD instance (quad); CLEAN uses one MPC SVF per voice.
+class StackFilter
+{
+public:
+    static constexpr int kMax = 16, kQuads = kMax / 4, kBlock = 16;
+    void setSampleRate(double sr) { sr_ = sr; for (auto& s : svf_) s.setSampleRate(sr); dirty_ = true; }
+    void setDrive(float d) { for (auto& s : svf_) s.setDrive(d); }
+    void setModel(int m)
+    {
+        m = m < 0 ? 0 : (m >= kNumModels ? kNumModels - 1 : m);
+        if (m != model_) { model_ = m; dirty_ = true; }
+    }
+    // voice k: cutoff in Hz, svfRes = the SDK SVF's 0..1 (CLEAN), raw = the RESONANCE fader 0..1 (the models)
+    void set(int k, float cutoffHz, float svfRes, float raw)
+    {
+        svf_[k].set(cutoffHz, svfRes);
+        note_[k] = 12.0f * std::log2(std::max(5.0f, cutoffHz) / 440.0f);
+        raw_ = raw;
+    }
+    void reset() { for (auto& s : svf_) s.reset(); for (auto& q : q_) if (q.f) q.f->reset(); pos_ = 0; }
+    // in place: x[0..n) -> filtered
+    void process(float* x, int n, mpc::dsp::SVF::Mode mode)
+    {
+        if (dirty_) rebuild();
+        if (model_ == 0 || !ok_) { for (int k = 0; k < n; ++k) x[k] = svf_[k].process(x[k], mode); return; }
+        if (pos_ == 0)                                    // a new 16-sample block: coefficients for the quads in use
+        {
+            used_ = (n + 3) / 4;
+            const float res = std::min(0.97f, raw_ * 0.97f);
+            for (int i = 0; i < used_; ++i)
+            {
+                Quad& q = q_[i];
+                if (!q.live) { q.f->reset(); q.live = true; }   // (back in use: no stale ringing)
+                for (int l = 0; l < 4; ++l) q.f->makeCoefficients(l, note_[std::min(i * 4 + l, n - 1)], res);
+                q.f->prepareBlock();
+            }
+            for (int i = used_; i < kQuads; ++i) q_[i].live = false;
+        }
+        const float g = kModels[model_].gain;
+        for (int i = 0; i < used_; ++i)
+        {
+            float in[4] = { 0, 0, 0, 0 }, out[4];
+            for (int l = 0; l < 4 && i * 4 + l < n; ++l) in[l] = x[i * 4 + l];
+            q_[i].f->processQuadSample(in, out);
+            for (int l = 0; l < 4 && i * 4 + l < n; ++l) x[i * 4 + l] = out[l] * g;
+        }
+        for (int k = used_ * 4; k < n; ++k) x[k] = svf_[k].process(x[k], mode);   // (more voices mid-block: until the next one)
+        if (++pos_ == kBlock) { for (int i = 0; i < used_; ++i) q_[i].f->concludeBlock(); pos_ = 0; }
+    }
+private:
+    struct Quad { std::unique_ptr<sfpp::Filter> f; std::vector<float> delay; bool live = false; };
+    void rebuild()
+    {
+        dirty_ = false; ok_ = false; pos_ = 0; used_ = 0;
+        for (auto& q : q_) { q.f.reset(); q.live = false; }
+        if (model_ == 0) return;
+        const ModelDef& d = kModels[model_];
+        for (auto& q : q_)
+        {
+            auto f = std::make_unique<sfpp::Filter>();
+            f->setFilterModel(d.model);
+            bool found = false;
+            for (auto& c : sfpp::Filter::availableModelConfigurations(d.model))
+                if (c.toString() == d.config) { f->setModelConfiguration(c); found = true; break; }
+            if (!found) return;
+            f->setSampleRateAndBlockSize(sr_, kBlock);
+            f->setQuad();
+            const size_t dl = sfpp::Filter::requiredDelayLinesSizes(d.model, f->getModelConfiguration());
+            if (dl > 0) { q.delay.assign(dl * 4 + 64, 0.0f); f->provideAllDelayLines(q.delay.data()); }
+            if (!f->prepareInstance()) return;
+            f->reset();
+            q.f = std::move(f);
+        }
+        ok_ = true;
+    }
+    double sr_ = 44100.0;
+    mpc::dsp::SVF svf_[kMax];
+    Quad q_[kQuads];
+    float note_[kMax] = {}, raw_ = 0.0f;
+    int model_ = 0, pos_ = 0, used_ = 0;
+    bool dirty_ = true, ok_ = false;
+};
+
 // ---- send effects -----------------------------------------------------------------------------------------------
 namespace sfx = sst::effects;
 using Cfg = sfx::core::ConcreteConfig;

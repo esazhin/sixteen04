@@ -44,7 +44,16 @@ pop-ups. Around it, the MPC's screen chrome, 1280 x 800:
 * The window can be resized (it keeps the MPC's 16:10 shape).
 
 Desktop additions live in a skin variant (`tools/make_skin04.py --desktop` -> `desktop/skin_desktop/`, laid over the
-MPC skin when packing; the MPC skin itself is unchanged): each VOICE page has a **FILTER MODEL** box under the LFO.
+MPC skin when packing; the MPC skin itself is unchanged): each VOICE page has a **FILTER MODEL** box and an
+**ANALOG** slider under the LFO, and the stack goes up to **16 voices**.
+
+**The stack, analog style** (desktop): every stack voice has its own low cut and main filter (the chosen model;
+the Surge models run four voices per SIMD instance), panned after the filter, like a polysynth in unison.
+ANALOG (0-100 % per bus) borrows the rest from the analog world: each voice gets fixed "voice card" tolerances
+(tuning +-4 cents, cutoff +-0.12 octave, level +-1 dB at 100 %, the same every time the plugin loads), a slow random
+pitch drift (+-6 cents, a new target every 0.3-1.5 s), the oscillators run free (random start phases), the stack
+sums louder (up to +6 dB with 16 voices) and the sum saturates softly. ANALOG 0 = the clean stack. With ANALOG up,
+voices on one pitch (DETUNE 0) are no longer copies: drift alone thickens them. Preset: **Sixteen Voices**.
 The skin and the MPC's own font (Titillium Web, SIL OFL) are linked into the plugin, so `Sixteen04.clap` is one
 self-contained file. Controls behave as the MPC's JUCE widgets do by default: faders and bars jump to the touch
 point, switch knobs follow a vertical drag (250 px = the full range).
