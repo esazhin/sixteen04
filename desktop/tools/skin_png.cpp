@@ -39,6 +39,7 @@ int main(int argc, char** argv)
             case 'u': ui.mouseUp(); break;
             case 'w': ui.wheel(x, y, d, false); break;
             case 'p': render(); break;
+            case 'v': std::printf("param %d = %.3f (%s)\n", (int)x, eng.get((int)x), eng.displayText((int)x).c_str()); break;   // v<id>: print a value
             default: break;
         }
     }

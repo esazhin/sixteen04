@@ -319,6 +319,12 @@ PANEL_LABELS = {"order": ["FW", "BW", "RND", "OSC"], "wave": ["SIN", "TRI", "SAW
                 "follow": ["OFF", "HOLD", "GATE"], "mode": ["CHAIN", "LANE"], "pages": ["1", "2", "3", "4"]}
 knob_strip = lambda img, p, frames=3: {"version": 4, "knobType": "FilmStrip", "filmStrip": img, "numFrames": frames, "invert": False,
                                        "dragOrientation": "Vertical", "handleName": f"Parameter {p}"}
+def tap_switch(name, p, rect, hide):
+    """An invisible vertical slider over a 3-position switch: a tap jumps to the position touched (top / middle /
+    bottom), a drag slides through them (Eugene 2026-12-06: the knob drag needed ~63 px per position, so a short
+    flick did nothing). The film-strip knob under it only shows the position."""
+    return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical", "thumbImage": "sw_thumb_clear.png",
+                                  "thumbTrackVisible": False, "revealedImage": "", "handleName": f"Parameter {p}"}, rect, focus="Yes", hide=hide)
 STAGE_CTL = [(0, 92, "rnd"), (98, 62, "alone"), (166, 76, "len"), (248, 56, "mute")]   # x offset, width, kind (under each stage)
 
 def hslider_slot(w=108, h=36, track="hslider_track.png", thumb="hslider_thumb.png"):
@@ -400,11 +406,14 @@ def seq_tab(local_defs, page):
     sw = lambda i: (step_x(i) - SW_W / 2, SW_Y, SW_W, SW_H)
     for i in range(STEPS):   # BUSES and PLAY layers: plain film-strip knobs (drag moves the knob)
         g = 16 * page + i
-        kids.append(entry(f"bus {g+1}", "Knob", knob_strip("sw_bus.png", P_BUS + g), sw(i), focus="Yes", hide=layer_only(0)))
-        kids.append(entry(f"play {g+1}", "Knob", knob_strip("sw_play.png", P_PLAY + g), sw(i), focus="Yes", hide=layer_only(1)))
+        kids.append(entry(f"bus {g+1}", "Knob", knob_strip("sw_bus.png", P_BUS + g), sw(i), hide=layer_only(0)))
+        kids.append(tap_switch(f"bus {g+1} tap", P_BUS + g, sw(i), layer_only(0)))
+        kids.append(entry(f"play {g+1}", "Knob", knob_strip("sw_play.png", P_PLAY + g), sw(i), hide=layer_only(1)))
+        kids.append(tap_switch(f"play {g+1} tap", P_PLAY + g, sw(i), layer_only(1)))
     for i in range(STEPS):   # CONTROL: the switch drags; the step number above the fader is its on/off pill
         g = 16 * page + i
-        kids.append(entry(f"control {g+1}", "Knob", knob_strip("sw_ctl_on.png", P_CTL + g), sw(i), focus="Yes", hide=layer_only(2)))
+        kids.append(entry(f"control {g+1}", "Knob", knob_strip("sw_ctl_on.png", P_CTL + g), sw(i), hide=layer_only(2)))
+        kids.append(tap_switch(f"control {g+1} tap", P_CTL + g, sw(i), layer_only(2)))
         kids.append(entry(f"control {g+1} on", "Button",
                           {"version": 2, "onImage": f"num{g+1}_on.png", "offImage": f"num{g+1}_off.png", "buttonId": 1,
                            "numButtonsInGroup": 1, "handleName": f"Parameter {P_CTLON + g}", "gestureBehaviour": "Instant"},
@@ -1068,6 +1077,7 @@ def main():
     make_switch_strip(o("sw_play.png"), (86, 240, 106), True)
     make_switch_strip(o("sw_ctl_on.png"), (255, 42, 26), True)
     make_switch_strip(o("sw_clear.png"), (0, 0, 0), False, clear=True)
+    Image.new("RGBA", (SW_W, 2), (0, 0, 0, 0)).save(o("sw_thumb_clear.png"))   # the tap-switch's invisible thumb
     for nm in ("step", "reset"):
         for on in (True, False):
             W, H = STEPBTN_W, STEPBTN_H
