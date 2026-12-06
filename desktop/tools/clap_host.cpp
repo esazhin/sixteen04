@@ -117,12 +117,13 @@ int main(int argc, char** argv)
     for (long bl = 0; bl < blocks; ++bl)
     {
         clap_event_transport_t t{}; t.header.size = sizeof t; t.header.type = CLAP_EVENT_TRANSPORT; t.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
-        t.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+        const bool stopped = std::getenv("STOP") && (double)bl * block / sr >= std::atof(std::getenv("STOP"));   // STOP=<s>: transport stops
+        t.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | (stopped ? 0 : CLAP_TRANSPORT_IS_PLAYING) | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
         t.tempo = bpm; const double beats = start + bl * block * bpm / 60.0 / sr;
         g_blockSec = (double)bl * block / sr;
         t.song_pos_beats = (clap_beattime)std::llround(beats * CLAP_BEATTIME_FACTOR); t.bar_start = (clap_beattime)std::llround(std::floor(beats / 4) * 4 * CLAP_BEATTIME_FACTOR);
         t.tsig_num = 4; t.tsig_denom = 4;
-        clap_process_t pr{}; pr.steady_time = bl * block; pr.frames_count = block; pr.transport = &t;
+        clap_process_t pr{}; pr.steady_time = bl * block; pr.frames_count = block; pr.transport = (stopped && std::getenv("NOTRANSPORT")) ? nullptr : &t;   // NOTRANSPORT=1: none once stopped
         pr.audio_outputs = outs.data(); pr.audio_outputs_count = nOut; pr.in_events = &inl; pr.out_events = &outl;
         p->process(p, &pr);
         for (int i = 0; i < block; ++i) for (int c = 0; c < 2; ++c)
@@ -130,6 +131,7 @@ int main(int argc, char** argv)
             const float x = bufs[(size_t)c][(size_t)i];
             if (!std::isfinite(x)) { std::fprintf(stderr, "NaN/Inf at block %ld\n", bl); return 1; }
             peak = std::max(peak, std::fabs(x)); e2 += (double)x * x; ++nS;
+            if (std::getenv("SECDB")) { static double se = 0; static long sn = 0; se += (double)x * x; if (++sn == (long)(2 * sr)) { std::printf("sec %3ld: %7.1f dB\n", (long)((double)bl * block / sr), 10 * std::log10(se / sn + 1e-30)); se = 0; sn = 0; } }
             pcm.push_back((int16_t)std::lround(std::max(-1.0f, std::min(1.0f, x)) * 32767));
         }
     }

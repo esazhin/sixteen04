@@ -104,6 +104,31 @@ int main()
             CHECK(pk > 0.02 && d2 < 0.03 * pk, "pumped bass: a step of %.4f on a peak of %.3f (LEVEL jumped)", d2, pk);
         }
     }
+    {   // STOP closes a VCA held open by a free-running source (2026-12-06: Dream Wings + LFO 2 -> VCA 3 kept the bass
+        // pulsing with the transport stopped). Play 2 s, stop, the output must die away (LFO 2: a sine over 4 bars); while playing it sounds.
+        P p; p.set(P::kPort, 0.0f); p.prepare(44100.0, 256);
+        int prog = -1; for (int i = 0; i < p.numPrograms(); ++i) if (std::string(p.programName(i)) == "Dream Wings") prog = i;
+        if (prog >= 0)
+        {
+            p.setProgram(prog);
+            p.set(P::kCable0 + 6, 5.0f); p.set(P::kCableCol0 + 6, 3.0f); p.set(P::kDepth0 + 6, 100.0f);   // OUT 6 (LFO 2) -> IN 7 (VCA 3)
+            for (int b : { 0, 1, 3, 4, 5, 6, 7 }) p.set(P::kBusVoice0 + b * kVP + kIdxLevel, 0.0f);
+            for (int r : { P::kDrvRet, P::kChRet, P::kDlRet, P::kRvRet }) p.set(r, 0.0f);
+            std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+            double ePlay = 0, eStop = 0;
+            for (int blk = 0; blk < 44100 * 16 / 256; ++blk)
+            {
+                const double t = blk * 256 / 44100.0;
+                mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 256; c.sampleRate = 44100.0;
+                c.transport.valid = c.transport.tempoValid = c.transport.ppqValid = true; c.transport.bpm = 138;
+                c.transport.playing = t < 2.0; c.transport.ppqPos = std::min(t, 2.0) * 138 / 60.0;
+                p.process(c);
+                for (int i = 0; i < 256; ++i) { const double x = buf[0][i]; if (t > 1.0 && t < 2.0) ePlay += x * x; if (t > 2.5) eStop += x * x; }
+            }
+            CHECK(ePlay > 1e-3, "LFO 2 -> VCA 3: no bass while playing (%.2e)", ePlay);
+            CHECK(eStop < 1e-12, "LFO 2 -> VCA 3: sounding after STOP (2.5-16 s) (energy %.2e)", eStop);
+        }
+    }
     {   // FILTER MODE morph (2026-12-06): LP 0 -> band -> BP 50 -> band -> HP 100, at cutoff 1 kHz, a saw on A3 (220 Hz)
         const int M = P::kBusVoice0 + kIdxMode, C = P::kBusVoice0 + kIdxCutoff;
         const float c1k = cutoffPct(1000.0f);

@@ -87,6 +87,23 @@ constexpr int kSP = 5, kMaxStack = 16;                  // desktop: 16, like a U
 #else
 constexpr int kSP = 5, kMaxStack = 8;
 #endif
+#ifdef SIXTEEN04_DESKTOP
+using StackFilter = sixteen04hq::StackFilter;           // a filter per stack voice: the chosen Surge model, 4 voices per SIMD
+#else
+// The MPC's filter per stack voice (2026-12-06, ANALOG on the MPC): one SDK SVF each - the same calls as the
+// desktop's sixteen04hq::StackFilter, so the voice code is shared.
+class StackFilter
+{
+public:
+    void setSampleRate(double sr) { for (auto& f : f_) f.setSampleRate(sr); }
+    void setDrive(float d) { for (auto& f : f_) f.setDrive(d); }
+    void set(int k, float cutoffHz, float svfRes, float) { f_[k].set(cutoffHz, svfRes); }
+    void reset() { for (auto& f : f_) f.reset(); }
+    void process(float* x, int n, mpc::dsp::SVF::Mode m) { for (int k = 0; k < n; ++k) x[k] = f_[k].process(x[k], m); }
+private:
+    mpc::dsp::SVF f_[kMaxStack];
+};
+#endif
 // FILTER envelope (Eugene 2026-12-05: "second page for ADSR - this will be filter envelope"): its own ADSR per bus drives
 // ENV AMT (and the accent sweep). Defaults = the bus's amp envelope, so a bus sounds as it did with one envelope.
 constexpr int kFEP = 4;
@@ -290,7 +307,8 @@ public:
         kAnalog0 = kFModel0 + kBuses,       //   per bus: ANALOG 0-100 % (stack voices differ, drift, sum saturates)
         kNumParams = kAnalog0 + kBuses
 #else
-        kNumParams = kPitchShown0 + kSteps
+        kAnalog0 = kPitchShown0 + kSteps,   // per bus: ANALOG 0-100 % (the MPC since 2026-12-06; the desktop has FILTER MODEL first)
+        kNumParams = kAnalog0 + kBuses
 #endif
     };
 
@@ -456,8 +474,8 @@ public:
             for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
 #ifdef SIXTEEN04_DESKTOP
             for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), sixteen04hq::modelNames(), 0));
-            for (int b = 0; b < kBuses; ++b) addParam(mpc::floatParam(n1("analog%d", b).c_str(), n1("B%d Analog", b).c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
 #endif
+            for (int b = 0; b < kBuses; ++b) addParam(mpc::floatParam(n1("analog%d", b).c_str(), n1("B%d Analog", b).c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
@@ -716,16 +734,14 @@ public:
             wcable(wcol(1, 2), 44, 10, 22.0f);                               // LFO 2 -> MODE 2: the arpeggio breathes through the band
             w[kInRole0 + 46] = (float)(kDLevel + 2);                         // IN 47: LEVEL 3
             w[kLfo0 + 2 * kLP + kLfoShape] = 2; w[kLfo0 + 2 * kLP + kLfoSync] = 5;   // LFO 3: saw up, 1/4
-            wcable(wcol(2, 2), 46, 1, 45.0f);                                // LFO 3 -> LEVEL 3: the bass pumps
+            wcable(wcol(2, 2), 46, 1, 20.0f);                                // LFO 3 -> LEVEL 3: the bass pumps (gently: 45 % was too much, Eugene 2026-12-06)
             w[kInRole0 + 47] = (float)(kDLevel + 4);                         // IN 48: LEVEL 5
             w[kLfo0 + 4 * kLP + kLfoShape] = 2; w[kLfo0 + 4 * kLP + kLfoSync] = 5;   // LFO 5: saw up, 1/4
             wcable(wcol(4, 2), 47, 8, 40.0f);                                // LFO 5 -> LEVEL 5: the pad pumps with it
             // effects: dotted-eighth echoes, a big soft hall, a little chorus
             w[kDlTime] = 2; w[kDlFb] = 42; w[kDlRet] = 45; w[kRvSize] = 85; w[kRvDamp] = 45; w[kRvRet] = 42; w[kChRet] = 35;
             w[kVolume] *= 0.8f;
-#ifdef SIXTEEN04_DESKTOP
-            for (int b = 0; b < kBuses; ++b) w[kAnalog0 + b] = 100.0f;      // desktop: ANALOG 100 % on every bus (Eugene 2026-12-06)
-#endif
+            for (int b = 0; b < kBuses; ++b) w[kAnalog0 + b] = 100.0f;      // ANALOG 100 % on every bus (Eugene 2026-12-06)
             addProgram("Dream Wings", w);
 #ifdef SIXTEEN04_DESKTOP
             // ---- desktop only: the Surge filter models (FILTER MODEL: 0 CLEAN, 1 OB 12, 2 OB 24, 3 LADDER, 4 DIODE,
@@ -800,7 +816,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 191;                 // 0.1.9.1
+        i.version = 200;                 // 0.2.0
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
@@ -815,19 +831,15 @@ public:
             v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate); v.filt.setSampleRate(sampleRate); v.filtR.setSampleRate(sampleRate);
             v.lowCut.setSampleRate(sampleRate); v.lowCutR.setSampleRate(sampleRate);
             for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
-#ifdef SIXTEEN04_DESKTOP
             v.sf.setSampleRate(sampleRate);
             for (auto& f : v.lowCutK) f.setSampleRate(sampleRate);
-#endif
         }
-#ifdef SIXTEEN04_DESKTOP
         for (int b = 0; b < kBuses; ++b)                  // the voices' tolerances: fixed, the same every time it loads
         {
             uint32_t r = 0x2545F491u * (uint32_t)(b + 1);
             auto u = [&r] { r = r * 1664525u + 1013904223u; return (float)(r >> 8) / 8388608.0f - 1.0f; };   // -1..1
             for (int k = 0; k < kMaxStack; ++k) { Voice& v = voices_[b]; v.tolSemi[k] = u(); v.tolCut[k] = u(); v.tolLvl[k] = u(); v.driftTo[k] = u(); v.drift[k] = v.driftTo[k]; }
         }
-#endif
         (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
         drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
     }
@@ -836,9 +848,7 @@ public:
         for (Voice& v : voices_)
         {
             v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset();
-#ifdef SIXTEEN04_DESKTOP
             v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
-#endif
         }
         drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
@@ -1350,15 +1360,14 @@ private:
         float cur = 60.0f, target = 60.0f, vel = 0.8f;
         bool accent = false;
         float lvlS = 1.0f, vcaS = 0.0f;                     // LEVEL and a patched VCA input, slewed (renderChunk)
+        float runG = 1.0f;                                  // a free-fed VCA's gate: closes on STOP (renderChunk)
         mpc::dsp::Biquad eqLo, eqHi;
         MainFilter filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
-#ifdef SIXTEEN04_DESKTOP
         // a filter per stack voice (like a polysynth in unison), and what ANALOG scales: each voice's fixed
         // "component tolerance" (-1..1: tuning, cutoff, level; set once per bus, like voice cards) and its slow drift
-        sixteen04hq::StackFilter sf; mpc::dsp::SVF lowCutK[kMaxStack];
+        StackFilter sf; mpc::dsp::SVF lowCutK[kMaxStack];
         float tolSemi[kMaxStack] = {}, tolCut[kMaxStack] = {}, tolLvl[kMaxStack] = {};
         float drift[kMaxStack] = {}, driftTo[kMaxStack] = {}; int driftLeft[kMaxStack] = {};
-#endif
     };
     float vset(int b, int k) const { return get(kBusVoice0 + b * kVP + k); }   // bus b's voice setting k (plain)
 
@@ -1378,11 +1387,7 @@ private:
         // up to -16 dB at the onset and 30 dB of swing with 8 voices; "severe phase issues", 2026-12-06).
         if (!v.env.isActive())
         {
-#ifdef SIXTEEN04_DESKTOP
             const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f && get(kAnalog0 + b) < 0.5f;   // ANALOG: free-running
-#else
-            const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f;
-#endif
             for (int k = 0; k < kMaxStack; ++k)
             {
                 phRng_ = phRng_ * 1664525u + 1013904223u;                // its own generator: the sequencer's RND stays put
@@ -1413,7 +1418,6 @@ private:
         for (int b = 0; b < kBuses; ++b) { wasOn[b][0] = voices_[b].env.isActive(); wasOn[b][1] = voices_[b].fenv.isActive(); }
         Routes& R = routes_; buildRoutes(R);
         computeSources(off, n);
-        auto srcLive = [&](int s) { return s < 16 ? wasOn[s / 2][s % 2] : true; };   // non-envelopes run free
         auto sum = [&](int d, int i) { float a = 0.0f; for (int q = 0; q < R.n[d]; ++q) a += src_[R.src[d][q]][i] * R.dep[d][q]; return a; };
         float volMod[kChunk];
         // LEVEL / VOLUME / a cable into a VCA move like an analog VCA: a 2 ms slew (2026-12-06, Dream Wings' bass
@@ -1430,37 +1434,42 @@ private:
             // Like a semi-modular: VCA and CUTOFF keep their own envelope behind the jack until something actually
             // arrives (a cable, or a normal switched to N / H). So the all-T INIT sounds like the plain voice.
             const bool vcaJack = R.n[kDVca + b] > 0, cutJack = R.n[kDCut + b] > 0;
-            bool live = !vcaJack ? wasOn[b][0] : false;
-            for (int q = 0; vcaJack && q < R.n[kDVca + b]; ++q) live = live || srcLive(R.src[kDVca + b][q]);
+            // A VCA held open by a free-running source (an LFO, RANDOM ... in its jack) plays while the song plays or a
+            // pad holds this bus; on STOP it fades out in 10 ms (2026-12-06: LFO 2 -> VCA 3 kept Dream Wings' bass
+            // pulsing with the MPC / DAW stopped). Envelopes in the jack behave as always (they release).
+            const bool running = wasPlaying_ || voiceOwner_[b] == kPadOwner;
+            bool live = !vcaJack ? wasOn[b][0] : false, freeFed = false;
+            for (int q = 0; vcaJack && q < R.n[kDVca + b]; ++q)
+            {
+                const int sq = R.src[kDVca + b][q];
+                if (sq < 16) live = live || wasOn[sq / 2][sq % 2];
+                else freeFed = true;
+            }
+            if (freeFed && (running || v.runG > 1e-4f)) live = true;
+            if (!vcaJack || !freeFed) v.runG = 1.0f;              // (nothing free in the jack: no gate)
+            else if (!live) v.runG = 0.0f;
             if (!live) continue;                                  // VCA closed: silent voices cost nothing
+            const float runTo = (vcaJack && freeFed && !running) ? 0.0f : 1.0f, gateK = 1.0f - std::exp(-1.0f / (0.01f * sr_));
             const float* ownAmp = src_[2 * b]; const float* ownFe = src_[2 * b + 1];
             const float shapeKnob = get(kShape0 + b) / 100.0f;
             float p[kVP]; for (int k = 0; k < kVP; ++k) p[k] = vset(b, k);
             auto st = [&](int k) { return get(kStack0 + b * kSP + k); };
             const float detune = st(kStDetune), interval = std::round(st(kStInterval));
             // VOICES on one pitch (no DETUNE, no INTERVAL) are copies: render one (2026-12-06: they combed, up to -17 dB)
-#ifdef SIXTEEN04_DESKTOP
             // ANALOG (2026-12-06, "borrow from the analog world" - a UB-Xa in unison): 0 = the clean stack; up from there
             // every voice gets its own small tuning / cutoff / level offset and a slow random drift, the stack sums
             // louder and the sum saturates softly. With ANALOG up, voices on one pitch are no longer copies.
             const float analog = get(kAnalog0 + b) / 100.0f;
             const int nv = detune < 0.5f && interval == 0.0f && analog < 0.005f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
-#else
-            const int nv = detune < 0.5f && interval == 0.0f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
-#endif
             const float blend = st(kStBlend) / 100.0f;
             const int wave = (int)std::lround(p[kIdxWave]), waveB = (int)std::lround(st(kStBlendWave));
             const bool noiseA = wave == 5, noiseB = waveB == 5, useB = blend > 0.001f;
-#ifdef SIXTEEN04_DESKTOP
             // level: 1 / sqrt(N) keeps a clean stack at one voice's level; ANALOG lets it grow (to N^-1/4: 16 voices +6 dB)
             const float wA = 1.0f - blend, wB = blend, stackGain = std::pow((float)nv, -0.5f + 0.25f * analog);
             float lvlK[kMaxStack];                        // each voice's level into its filter (ANALOG: +-1 dB at 100 %)
             for (int k = 0; k < nv; ++k) lvlK[k] = stackGain * (1.0f + 0.12f * analog * v.tolLvl[k]);
             const float driftK = 1.0f - std::exp(-16.0f / (0.35f * sr_));   // drift glides (16-sample ticks)
             const float satD = 1.0f + 2.0f * analog;      // the sum's soft saturation (none at 0)
-#else
-            const float wA = 1.0f - blend, wB = blend, stackGain = 1.0f / std::sqrt((float)nv);
-#endif
             float offs[kMaxStack];                        // each voice's pitch offset in semitones
             // stereo: equal-power pan per voice, scaled so a centred voice gives 1 / 1 (= the old mono level)
             const float spreadS = get(kSpread0 + b) / 100.0f;
@@ -1492,10 +1501,8 @@ private:
             const bool modeJack = R.n[kDMode + b] > 0;
             const float drv = 1.0f + 9.0f * p[kIdxDrive] / 100.0f;
             v.lowCut.setDrive(drv); v.lowCutR.setDrive(drv); v.filt.setDrive(1.0f); v.filtR.setDrive(1.0f);
-#ifdef SIXTEEN04_DESKTOP
             for (int k = 0; k < nv; ++k) v.lowCutK[k].setDrive(drv);
             v.sf.setDrive(1.0f);
-#endif
             using FM = mpc::dsp::SVF::Mode;
             const bool eq = std::fabs(p[kIdxEqLow]) > 0.05f || std::fabs(p[kIdxEqHigh]) > 0.05f;
             if (eq)
@@ -1525,7 +1532,6 @@ private:
                     levelNow = std::min(2.0f, std::max(0.0f, 1.0f + sum(kDLevel + b, i)));
                     for (int k = 0; k < nv; ++k)
                     {
-#ifdef SIXTEEN04_DESKTOP
                         // drift: each oscillator wanders to a new random spot every 0.3-1.5 s (+-6 cents at 100 %),
                         // on top of its fixed tuning offset (+-4 cents): beats never repeat, nothing cancels for long
                         if (--v.driftLeft[k] <= 0)
@@ -1535,9 +1541,6 @@ private:
                         }
                         v.drift[k] += (v.driftTo[k] - v.drift[k]) * driftK;
                         const float hz = mpc::noteToHz(v.cur + offs[k] + pm + analog * (0.04f * v.tolSemi[k] + 0.06f * v.drift[k]));
-#else
-                        const float hz = mpc::noteToHz(v.cur + offs[k] + pm);
-#endif
                         v.osc[k].setFrequency(hz); v.osc[k].set(wave, shapeNow);
                         if (useB) { v.oscB[k].setFrequency(hz); v.oscB[k].set(waveB, shapeNow); }
                     }
@@ -1552,22 +1555,20 @@ private:
                     const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
 #ifdef SIXTEEN04_DESKTOP
                     v.sf.setModel(getInt(kFModel0 + b));
+#endif
                     for (int k = 0; k < nv; ++k)                  // each voice its own filter (ANALOG: cutoff +-0.12 oct)
                     {
                         const float hk = std::min(0.45f * sr_, hi * std::exp2(0.12f * analog * v.tolCut[k]));
                         v.lowCutK[k].set(lo, rLo); v.sf.set(k, hk, rHi, res * (1.0f - w));
                     }
-#else
-                    v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi); v.filtR.set(hi, rHi);
-#endif
                 }
                 // the VCA (after the 16-sample update above, so LEVEL is current - it used to read 1.0 on each
                 // chunk's first sample); a cable into it and LEVEL slew, the voice's own envelope does not
                 float vin = std::min(2.0f, std::max(0.0f, vca));
                 if (vcaJack) { v.vcaS += (vin - v.vcaS) * slewK; vin = v.vcaS; } else v.vcaS = vin;
                 v.lvlS += (levelNow - v.lvlS) * slewK;
-                const float e = vin * volMod[i] * v.lvlS;
-#ifdef SIXTEEN04_DESKTOP
+                v.runG += (runTo - v.runG) * gateK;
+                const float e = vin * volMod[i] * v.lvlS * v.runG;
                 // every voice through its own low cut and main filter, then panned (one shared noise, split evenly)
                 const float nz = (noiseA || (useB && noiseB)) ? v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f)) / (float)nv : 0.0f;
                 float xs[kMaxStack];
@@ -1585,33 +1586,6 @@ private:
                 if (eq) { x = v.eqHi.process(v.eqLo.process(x)); if (stereo) xr = v.eqHiR.process(v.eqLoR.process(xr)); else xr = x; }
                 x *= e * gain; xr *= e * gain;
                 if (analog > 0.005f) { x = std::tanh(satD * x) / satD; xr = std::tanh(satD * xr) / satD; }   // the mixer / VCAs pile up
-#else
-                float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
-                for (int k = 0; k < nv; ++k)
-                {
-                    float o = 0.0f;
-                    if (!noiseA) o += wA * v.osc[k].process();
-                    if (useB && !noiseB) o += wB * v.oscB[k].process();
-                    if (stereo) { src += o * gL[k]; srcR += o * gR[k]; } else src += o;
-                }
-                src *= stackGain; srcR *= stackGain;
-                if (noiseA || (useB && noiseB))           // noise: one source, counted once, centred
-                {
-                    const float nz = v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f));
-                    src += nz; srcR += nz;
-                }
-                float x = v.filt.process(v.lowCut.process(src, FM::Highpass), FM::Lowpass);
-                if (eq) x = v.eqHi.process(v.eqLo.process(x));
-                x *= e * gain;
-                float xr = x;                             // mono unless spread: then the right side has its own filter
-                if (stereo)
-                {
-                    xr = v.filtR.process(v.lowCutR.process(srcR, FM::Highpass), FM::Lowpass);
-                    if (eq) xr = v.eqHiR.process(v.eqLoR.process(xr));
-                    xr *= e * gain;
-                }
-                else v.filtR.process(v.lowCutR.process(src, FM::Highpass), FM::Lowpass);        // keep the right filter in step, so spreading later doesn't click
-#endif
                 if (dL) dL[i] += x;
                 if (dR) dR[i] += xr;
                 for (int q = 0; q < 4; ++q)

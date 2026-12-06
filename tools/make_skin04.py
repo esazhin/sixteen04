@@ -22,7 +22,7 @@ DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip
 P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
 FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
 FMODEL_SHORT = ["CLEAN", "OB-X 12", "OB-X 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]   # the half-width box (the list: FMODELS)
-P_ANALOG0 = 1260                  # desktop only: per bus ANALOG 0-100 % (src/Sixteen04.cpp kAnalog0)
+P_ANALOG0 = 1260 if DESKTOP else 1252   # per bus ANALOG 0-100 % (src/Sixteen04.cpp kAnalog0: after FILTER MODEL on the desktop)
 FMODEL_Y = 522                    # VOICE right column, under the LFO: FILTER MODEL | ANALOG
 
 # ---- parameter indices (src/Sixteen04.cpp) ---------------------------------
@@ -321,15 +321,15 @@ knob_strip = lambda img, p, frames=3: {"version": 4, "knobType": "FilmStrip", "f
                                        "dragOrientation": "Vertical", "handleName": f"Parameter {p}"}
 STAGE_CTL = [(0, 92, "rnd"), (98, 62, "alone"), (166, 76, "len"), (248, 56, "mute")]   # x offset, width, kind (under each stage)
 
-def hslider_slot():
+def hslider_slot(w=108, h=36, track="hslider_track.png", thumb="hslider_thumb.png"):
     """VELOCITY / HUMANIZE: a selectable slot like the SET page's (tap = select, main encoder turns it, white frame
     while selected), holding a horizontal fader that still drags. Double tap / Enter = the MPC's knob pop-up."""
-    track = entry("track", "Image", image("hslider_track.png"), (0, 0, 108, 36))
+    track = entry("track", "Image", image(track), (0, 0, w, h))
     slider = entry("slider", "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Horizontal",
-                                        "thumbImage": "hslider_thumb.png", "thumbTrackVisible": False, "revealedImage": "",
-                                        "handleName": "Data"}, (0, 0, 108, 36))
+                                        "thumbImage": thumb, "thumbTrackVisible": False, "revealedImage": "",
+                                        "handleName": "Data"}, (0, 0, w, h))
     foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
-                                   "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, 108, 36))
+                                   "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, w, h))
     foc["bounds"]["whenVisible"] = "WhenFocussed"
     # Order matters: the focus frame goes UNDER the slider (as in Akai's sliderWithFocus). On top it caught every touch
     # once the slot was selected, so the thumb only dragged on the first touch (Live III 2026-12-05).
@@ -341,6 +341,10 @@ VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbBase": ("base_strip.pn
                "vbVoices": ("voices_strip.png", 8, 108, 36), "vbInterval": ("interval_strip.png", 13, 108, 36),
                "vbBlendWave": ("blendwave_strip.png", 6, 108, 36), "vbLfoShape": ("lfoshape_strip.png", 6, 108, 36),
                "vbLfoSync": ("lfosync_strip.png", 11, 108, 36)}
+VALUE_BOXES.update({"vbOnOffW": ("set_onoff.png", 2, 260, 48), "vbFollowW": ("set_follow.png", 3, 260, 48),
+                    "vbPadBusW": ("set_padbus.png", 9, 260, 48), "vbLoopW": ("set_loop.png", 2, 260, 48),
+                    "vbOutModeW": ("set_outmode.png", 2, 260, 48), "vbDivW": ("set_div.png", 8, 260, 48),
+                    "vbQuantW": ("set_quant.png", 3, 260, 48), "vbPBaseW": ("set_pbase.png", 73, 260, 48)})   # the SET page
 if DESKTOP:
     VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 108, 36)
     VALUE_BOXES["vbVoices"] = ("voices16_strip.png", 16, 108, 36)      # the desktop stacks up to 16 voices
@@ -502,45 +506,68 @@ def seq_tab(local_defs, page):
         kids.append(entry(f"hint {L}", "Image", image(f"hint_{L}.png"), (24, HINT_Y, 990, 22), hide=layer_only(L)))
     kids.append(entry("pill pointer", "Image", image("hint_pill.png"), (10, 124, 12, 12), hide=layer_only(2)))
     qlb = [f"{step_x(4*g)-26} 116 {step_x(4*g+3)-step_x(4*g)+52} {NOTE_Y + 24 - 116}" for g in range(4)]
-    return {"version": 1, "tabName": f"SEQ {page+1}", "fnKeyIndex": 0, "fnKeySubIndex": page,
+    return {"version": 1, "tabName": f"PAGE {page+1}", "fnKeyIndex": 0, "fnKeySubIndex": page,
             "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
 
-# ---- the SET tab (generic MPC sliders) -----------------------------------------
-SET_GRID = [[P_VOLUME, P_VOICE, P_PORT, P_FOLLOW], [P_PBASE, P_QUANT, P_DIV, P_GATE], [P_ACCENT, P_PADBUS, P_VEL, P_HUM], [P_DIAG, P_DIAG + 1, P_LOOP, P_OUTMODE]]
-GX, GY = [23, 343, 663, 983], [45, 196, 346, 497]
-
-SET_CHOICES = {P_VOICE, P_PORT, P_PBASE, P_QUANT, P_DIV, P_FOLLOW, P_PADBUS, P_LOOP, P_OUTMODE}   # have replacementStrings -> pop-up list
+# ---- the SET tab: the 1601 panel (Eugene 2026-12-06: "restyle the SET screen into 1601 interface style") ----------
+# Four framed sections like the VOICE page - OUTPUT / PLAY / NOTES / DYNAMICS, plus STATUS - with the panel's orange
+# value boxes and slider slots, bigger (SET has room). The Q-Link rows still follow the screen rows (SET_GRID).
+SET_GRID = [[P_VOLUME, P_FOLLOW, P_PBASE, P_VEL], [P_VOICE, P_PADBUS, P_QUANT, P_ACCENT],
+            [P_PORT, P_LOOP, P_GATE, P_HUM], [P_OUTMODE, P_DIV, P_DIAG, P_DIAG + 1]]
+SET_NAMES = {P_VOLUME: "VOLUME", P_FOLLOW: "FOLLOW", P_PBASE: "PAGE 1 BASE", P_VEL: "VELOCITY", P_VOICE: "VOICE",
+             P_PADBUS: "PAD BUS", P_QUANT: "QUANTIZE PITCH", P_ACCENT: "ACCENT VELOCITY", P_PORT: "MIDI OUT", P_LOOP: "LOOP SYNC",
+             P_GATE: "GATE", P_HUM: "HUMANIZE", P_OUTMODE: "OUTPUTS", P_DIV: "STEP LENGTH", P_DIAG: "TRANSPORT", P_DIAG + 1: "ENGINE"}
+SET_BOXES = {P_VOICE: "vbOnOffW", P_PORT: "vbOnOffW", P_FOLLOW: "vbFollowW", P_PADBUS: "vbPadBusW", P_LOOP: "vbLoopW",
+             P_OUTMODE: "vbOutModeW", P_DIV: "vbDivW", P_QUANT: "vbQuantW", P_PBASE: "vbPBaseW"}      # choices: value boxes
 SET_DISPLAY = {P_DIAG, P_DIAG + 1}                                 # read-only diagnostics
+SET_SLIDERS = {P_VOLUME, P_GATE, P_VEL, P_ACCENT, P_HUM}           # continuous: slider slots
+SET_W, SET_H = 260, 48
+SET_X = [24 + 312 * c for c in range(4)]                           # section left edges (296 wide)
+SET_ROW = [122 + 116 * r for r in range(4)]                         # label y; the control sits 20 below
+SET_SECTIONS = [("OUTPUT", (86, 240, 106), 0, 0, 3), ("PLAY", (255, 42, 26), 1, 0, 3),
+                ("NOTES", (255, 176, 32), 2, 0, 2), ("DYNAMICS", (90, 160, 255), 3, 0, 2)]   # (name, colour, column, rows)
+def set_cell(c, r): return SET_X[c] + 18, SET_ROW[r] + 20
 
-def set_slot(overlay):
-    """A selectable slot like the MPC's own: touch = focus (encoder edits it) + its Q-Link bank;
-    double tap / Enter = the pop-up list or the big knob."""
-    focus = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "fff05a1e",
-                                     "backgroundInset": 4.0, "outlineThickness": 2.0}, (0, 0, 278, 107))
-    focus["bounds"]["whenVisible"] = "WhenFocussed"
-    slider = entry("slider", "Slider", {"version": 1, "handleName": "Data"}, (15, 15, 248, 77))
-    acts = [action("Mouse Down", "Q-Link", "Data"), action("Double Click", "Show Overlay", "Data", overlay),
-            action("Enter Pressed", "Show Overlay", "Data", overlay)]
-    return component([focus, slider], acts)
-
-def set_tab(local_defs):
-    local_defs.append({"key": "setChoice", "value": set_slot("knob overlay")})   # the menu overlay is empty for plugins
-    local_defs.append({"key": "setValue", "value": set_slot("knob overlay")})
-    kids = []
+def make_set_background(path):
+    im = Image.new("RGB", (1280, 628), PANEL); d = ImageDraw.Draw(im)
+    d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
+    d.text((24, 12), "Sixteen04", font=font(30, serif=True), fill=ORANGE)
+    d.text((182, 24), "SET  -  SETUP", font=font(11), fill=(200, 196, 188))
+    for name, col, c, r0, r1 in SET_SECTIONS:
+        d.rounded_rectangle([SET_X[c], 86, SET_X[c] + 296, SET_ROW[r1] + 20 + SET_H + 18], 6, outline=col, width=1)
+        text_c(d, (SET_X[c] + 148, 94), name, font(13), col)
+    d.rounded_rectangle([SET_X[2], SET_ROW[3] - 14, SET_X[3] + 296, SET_ROW[3] + 20 + SET_H + 18], 6, outline=GREY, width=1)
     for r, row in enumerate(SET_GRID):
         for c, p in enumerate(row):
-            if p is None:
-                continue
-            rect = (GX[c], GY[r], 278, 107)
+            x, y = set_cell(c, r)
+            d.text((x, SET_ROW[r]), SET_NAMES[p], font=font(12), fill=GREY if p in SET_DISPLAY else ORANGE)
             if p in SET_DISPLAY:
-                kids.append(entry(f"set {p}", "Slider", {"version": 1, "handleName": f"Parameter {p}"},
-                                  (GX[c] + 15, GY[r] + 15, 248, 77), show="Hide"))
+                d.rounded_rectangle([x, y, x + SET_W - 1, y + SET_H - 1], 4, fill=(0, 0, 0), outline=(70, 66, 62), width=1)
+    d.text((24, 598), "Tap a box or slider, turn the main encoder; double tap for the big knob.   Q-Links: the four rows, top to bottom.",
+           font=font(12, bold=False), fill=GREY)
+    im.save(path)
+
+def set_tab(local_defs):
+    local_defs.append({"key": "hsliderSlotW", "value": hslider_slot(SET_W, SET_H, "hslider_track_w.png", "hslider_thumb_w.png")})
+    kids = [entry("background", "Image", image("bg_set.png"), (0, 0, 1280, 628))]
+    for r, row in enumerate(SET_GRID):
+        for c, p in enumerate(row):
+            x, y = set_cell(c, r)
+            if p in SET_DISPLAY:
+                kids.append(entry(f"set {p}", "Label", {"version": 1, "textStyle": text_style(19, "ffffffff", "SemiBold", "left verticallyCentred"),
+                                                         "type": "Value", "handleName": f"WithPrefix[]/Parameter {p}"}, (x + 12, y, SET_W - 20, SET_H)))
+            elif p in SET_SLIDERS:
+                kids.append(entry(f"set {p}", "hsliderSlotW", {"version": 1, "handleName": "Data"}, (x, y, SET_W, SET_H), focus="Yes",
+                                  remap=[{"key": "Data", "value": f"Parameter {p}"}]))
+                kids.append(entry(f"readout {p}", "Label", {"version": 1, "textStyle": text_style(19, "ffffffff", "SemiBold", "right verticallyCentred"),
+                                                            "type": "Value", "handleName": f"WithPrefix[]/Parameter {p}"}, (x + SET_W - 120, SET_ROW[r] - 4, 120, 20)))
             else:
-                kids.append(entry(f"set {p}", "setChoice" if p in SET_CHOICES else "setValue", {"version": 1, "handleName": "Data"},
-                                  rect, focus="Yes", show="Hide", remap=[{"key": "Data", "value": f"Parameter {p}"}]))
-    qlb = ["13 35 1254 127", "13 186 1254 127", "13 336 1254 127", "28 487 1239 127"]
+                vbox(kids, f"set {p}", SET_BOXES[p], p, (x, y, SET_W, SET_H))
+    # Q-Link frames: 10 px round each row's controls (rows 1-3 include the value read-outs above their sliders)
+    x0, x1 = SET_X[0] + 8, SET_X[3] + 18 + SET_W + 10
+    qlb = [f"{x0} {SET_ROW[r] - 14} {x1 - x0} {SET_H + 44}" if r < 3 else f"{x0} {SET_ROW[r] + 10} {x1 - x0} {SET_H + 20}" for r in range(4)]
     return {"version": 1, "tabName": "SET", "fnKeyIndex": 3, "fnKeySubIndex": 0,
-            "componentDefinition": component(kids, colour="ff1e1d1e"), "qlinkBoundsData": qlb}
+            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
 
 # ---- fader pages (VOICE per bus, FX): 2600-style LED-cap faders in boxed groups -----------
 # Four sections of four = the four Q-Link banks. FILTER has a second page (same places, < > button).
@@ -697,6 +724,7 @@ def voice_tab(local_defs, bus):
     vbox(kids, "lfo shape", "vbLfoShape", plfo(bus, 0), (PX, LFO_ROWS[0] + 16, 108, 36))
     if DESKTOP:                                           # the Surge filter models (desktop): tap = the list, wheel = step
         vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 108, 36))
+    if True:                                              # ANALOG (both builds since 2026-12-06)
         kids.append(entry(f"slider {P_ANALOG0 + bus}", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX + 116, FMODEL_Y, 108, 36), focus="Yes",
                           remap=[{"key": "Data", "value": f"Parameter {P_ANALOG0 + bus}"}]))
         kids.append(entry(f"readout {P_ANALOG0 + bus}", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "right verticallyCentred"),
@@ -991,9 +1019,10 @@ def main():
         d_.text((PX, 334), "LFO", font=font(11), fill=WHITE)
         for (x, y, t) in ((PX, LFO_ROWS[0], "SHAPE"), (PX + 116, LFO_ROWS[0], "SYNC"), (PX, LFO_ROWS[1], "RATE (FREE)"), (PX + 116, LFO_ROWS[1], "ON EACH NOTE")):
             d_.text((x, y), t, font=font(10), fill=ORANGE)
-        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE); d_.text((PX + 116, FMODEL_Y - 16), "ANALOG", font=font(10), fill=ORANGE)
+        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
+        d_.text((PX + 116, FMODEL_Y - 16), "ANALOG", font=font(10), fill=ORANGE)
         for j, t in enumerate((f"LFO {b+1} feeds SHAPE {b+1} (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
-            d_.text((PX, (568 if DESKTOP else 506) + (13 if DESKTOP else 16) * j), t, font=font(10, bold=False), fill=GREY)
+            d_.text((PX, 568 + 13 * j), t, font=font(10, bold=False), fill=GREY)
         img_.save(o(f"bg_voice{b+1}.png"))
     make_fader_background(o("bg_fx.png"), "FX  -  SEND EFFECTS (all buses)", FX_LAYOUT, "")
     ImageDraw.Draw(img_ := Image.open(o("bg_fx.png"))).text((612, 61), "SENDS GO TO", font=font(10), fill=ORANGE); img_.save(o("bg_fx.png"))
@@ -1082,6 +1111,14 @@ def main():
     d.rounded_rectangle([0, 0, 15, 29], 3, fill=ORANGE + (255,), outline=(255, 220, 200, 255))
     d.line([8, 6, 8, 23], fill=(255, 255, 255, 255), width=2)
     im.save(o("hslider_thumb.png"))
+    im = Image.new("RGBA", (260, 48), (0, 0, 0, 0)); d = ImageDraw.Draw(im)       # the SET page's wide slider
+    d.rounded_rectangle([0, 0, 259, 47], 4, fill=(0, 0, 0, 255), outline=ORANGE + (255,), width=1)
+    d.line([12, 24, 247, 24], fill=(90, 90, 90, 255), width=3)
+    im.save(o("hslider_track_w.png"))
+    im = Image.new("RGBA", (20, 40), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, 19, 39], 3, fill=ORANGE + (255,), outline=(255, 220, 200, 255))
+    d.line([10, 8, 10, 31], fill=(255, 255, 255, 255), width=2)
+    im.save(o("hslider_thumb_w.png"))
     hints = ["BUSES: drag a switch - BUS 1 / BUS 2 / stage bus.  Tap the box after a stage to pick its bus (encoder).",
              "PLAY: drag a switch - PLAY / ACCENT / TIE.",
              "CONTROL: TAP a step number to switch its control on (red), then drag the switch - REST / SKIP / RESET."]
@@ -1106,6 +1143,11 @@ def main():
             strip.paste(fr, (0, h * k))
         strip.save(path)
     value_strip(o("base_strip.png"), [note_name(n) for n in range(24, 85)], 108, 36, 17)
+    for nm, labels in (("onoff", ["OFF", "ON"]), ("follow", ["OFF", "HOLD", "GATE"]), ("padbus", ["BUS %d" % n for n in range(1, 9)] + ["EDIT"]),
+                       ("loop", ["FREE", "RESTART"]), ("outmode", ["MIX", "SEPARATE"]), ("div", DIVS), ("quant", ["FREE", "1 OCT", "2 OCT"]),
+                       ("pbase", [note_name(n) for n in range(12, 85)])):
+        value_strip(o(f"set_{nm}.png"), labels, 260, 48, 21)                # the SET page's value boxes
+    make_set_background(o("bg_set.png"))
     value_strip(o("pbase_strip.png"), [note_name(n) for n in range(12, 85)], 108, 36, 17)
     value_strip(o("div_strip.png"), DIVS, 108, 36, 17)
     value_strip(o("slen_strip.png"), DIVS, 76, 24, 13)
