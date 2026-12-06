@@ -1329,6 +1329,7 @@ private:
         sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; MainFilter filt; mpc::dsp::WhiteNoise noise;
         float cur = 60.0f, target = 60.0f, vel = 0.8f;
         bool accent = false;
+        float lvlS = 1.0f, vcaS = 0.0f;                     // LEVEL and a patched VCA input, slewed (renderChunk)
         mpc::dsp::Biquad eqLo, eqHi;
         MainFilter filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
 #ifdef SIXTEEN04_DESKTOP
@@ -1395,7 +1396,14 @@ private:
         auto srcLive = [&](int s) { return s < 16 ? wasOn[s / 2][s % 2] : true; };   // non-envelopes run free
         auto sum = [&](int d, int i) { float a = 0.0f; for (int q = 0; q < R.n[d]; ++q) a += src_[R.src[d][q]][i] * R.dep[d][q]; return a; };
         float volMod[kChunk];
-        for (int i = 0; i < n; ++i) volMod[i] = R.n[kDVolume] ? std::min(2.0f, std::max(0.0f, 1.0f + sum(kDVolume, i))) : 1.0f;
+        // LEVEL / VOLUME / a cable into a VCA move like an analog VCA: a 2 ms slew (2026-12-06, Dream Wings' bass
+        // "clipped": LFO 3, a rising saw on LEVEL 3, dropped the sine bass by 60 % within one sample on every beat)
+        const float slewK = 1.0f - std::exp(-1.0f / (0.002f * sr_));
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = R.n[kDVolume] ? std::min(2.0f, std::max(0.0f, 1.0f + sum(kDVolume, i))) : 1.0f;
+            volS_ += (t - volS_) * slewK; volMod[i] = volS_;
+        }
         for (int b = 0; b < kBuses; ++b)
         {
             Voice& v = voices_[b];
@@ -1489,7 +1497,6 @@ private:
             {
                 v.cur += (v.target - v.cur) * glideK;
                 const float vca = vcaJack ? sum(kDVca + b, i) : ownAmp[i];                  // the VCA's input
-                const float e = std::min(2.0f, std::max(0.0f, vca)) * volMod[i] * levelNow;
                 if ((i & 15) == 0)                                // pitch, shape, cutoff, level every 16 samples
                 {
                     const float pm = sum(kDPitch + b, i) * 12.0f;                               // PITCH: 1.0 = an octave
@@ -1534,6 +1541,12 @@ private:
                     v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi); v.filtR.set(hi, rHi);
 #endif
                 }
+                // the VCA (after the 16-sample update above, so LEVEL is current - it used to read 1.0 on each
+                // chunk's first sample); a cable into it and LEVEL slew, the voice's own envelope does not
+                float vin = std::min(2.0f, std::max(0.0f, vca));
+                if (vcaJack) { v.vcaS += (vin - v.vcaS) * slewK; vin = v.vcaS; } else v.vcaS = vin;
+                v.lvlS += (levelNow - v.lvlS) * slewK;
+                const float e = vin * volMod[i] * v.lvlS;
 #ifdef SIXTEEN04_DESKTOP
                 // every voice through its own low cut and main filter, then panned (one shared noise, split evenly)
                 const float nz = (noiseA || (useB && noiseB)) ? v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f)) / (float)nv : 0.0f;
@@ -2049,6 +2062,7 @@ private:
     std::string diagXport_ = "-", diagSteps_ = "-";
     bool wasPlaying_ = false, hostWasPlaying_ = false;
     uint32_t rng_ = 0x9E3779B9u;
+    float volS_ = 1.0f;                                    // VOLUME modulation, slewed
     uint32_t phRng_ = 12345u;                              // stack voices' start phases (voiceOn)
 
     Voice voices_[kBuses];

@@ -83,6 +83,26 @@ int main()
             const double got = rms(x);
             CHECK(got > 0.6 * r1, "%s x %d voices, DETUNE 8: the start is %.1f dB below one voice (hollow)", kWave[w], n, 20 * std::log10(got / r1));
         }
+    {   // LEVEL modulation slews like a VCA (2026-12-06): Dream Wings' bass (a sine, LFO 3 = a rising saw on LEVEL 3)
+        // dropped 60 % within one sample on every beat - a click like clipping. Play its bus alone, look for steps.
+        P p; p.set(P::kPort, 0.0f); p.prepare(44100.0, 512);
+        int prog = -1; for (int i = 0; i < p.numPrograms(); ++i) if (std::string(p.programName(i)) == "Dream Wings") prog = i;
+        CHECK(prog >= 0, "Dream Wings preset missing");
+        if (prog >= 0)
+        {
+            p.setProgram(prog);
+            for (int b : { 0, 1, 3, 4, 5, 6, 7 }) p.set(P::kBusVoice0 + b * kVP + kIdxLevel, 0.0f);
+            for (int r : { P::kDrvRet, P::kChRet, P::kDlRet, P::kRvRet }) p.set(r, 0.0f);
+            std::vector<std::vector<float>> buf(24, std::vector<float>(512)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+            p.voiceOn(2, 38, 100);
+            std::vector<float> x;
+            for (int done = 0; done < 44100 * 3; done += 512)
+            { mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0; p.renderVoice(c); x.insert(x.end(), buf[0].begin(), buf[0].end()); }
+            double pk = 0, d2 = 0; for (size_t i = 4410; i + 1 < x.size(); ++i) { pk = std::max(pk, (double)std::fabs(x[i])); d2 = std::max(d2, (double)std::fabs(x[i + 1] - 2 * x[i] + x[i - 1])); }
+            // a 73 Hz sine's second difference is (2 pi 73 / 44100)^2 x peak ~ 1e-4 x peak; a 2 ms slew of a 60 % drop ~ 2e-2 x peak
+            CHECK(pk > 0.02 && d2 < 0.03 * pk, "pumped bass: a step of %.4f on a peak of %.3f (LEVEL jumped)", d2, pk);
+        }
+    }
     {   // FILTER MODE morph (2026-12-06): LP 0 -> band -> BP 50 -> band -> HP 100, at cutoff 1 kHz, a saw on A3 (220 Hz)
         const int M = P::kBusVoice0 + kIdxMode, C = P::kBusVoice0 + kIdxCutoff;
         const float c1k = cutoffPct(1000.0f);
