@@ -621,6 +621,72 @@ public:
             z[kInRole0 + 46] = (float)(kDLevel + 4);                              // IN 47: LEVEL 5
             cable(45, 46, 0, -40.0f);                                             // GATE 3 -> LEVEL 5: the bass ducks the pad
             addProgram("Patchbay Madness", z);
+
+            // DREAM WINGS (original, 2026-12-06; Eugene: "in the spirit of" mid-90s dream trance). D minor, Dm Bb F C, one
+            // chord a bar; built for an MPC kick at 136-140 BPM. Every part on its own clock:
+            //   Pages 1-2  CHAIN, 1/8, bus 1: the lead - a singing top line over a pedal note, piano-like pluck,
+            //              octave pair, dotted-eighth echoes.
+            //   Page 3     LANE, 1/16, bus 2: a rolling D minor pentatonic arpeggio (fits all four chords); LFO 2 sweeps
+            //              its FILTER MODE between low-pass and the band, over 4 bars.
+            //   Stage 7    ALONE, 1/2, bus 3: the sub bass on the roots, tied; LFO 3 (saw, 1/4) pumps its LEVEL.
+            //   Stage 8    ALONE, 1/2, bus 5: the pad, three saws in fifths (root, 5th, 9th), detuned, wide; pumps too.
+            // Turn PAGES 1-2 off for an intro / breakdown: arpeggio, bass and pad keep going.
+            std::vector<float> w = defaults();
+            w[kFollow] = 0; w[kQuant] = 2; w[kDiv] = 3; w[kGate] = 60; w[kHumanize] = 8;
+            const int wbase[4] = { 57, 57, 62, 34 };                         // A3 lead, D4 arpeggio, Bb1 bass + pad
+            for (int pg = 0; pg < kPages; ++pg) { w[kPageBase0 + pg] = (float)(wbase[pg] - kPageBaseLo); w[kPageUse0 + pg] = pg < 2 ? 1.0f : 0.0f; }
+            //                 | Dm                       | Bb                       | F                        | C                        |
+            const int wlead[32] = { 77, 62, 76, 62, 74, 62, 69, 62,  77, 58, 74, 58, 72, 58, 74, 58,  81, 57, 79, 57, 77, 57, 72, 57,  76, 60, 74, 60, 76, 60, 79, 60 };
+            for (int g = 0; g < 32; ++g) { setNote(w, g, wlead[g], 57, 24); w[kBus0 + g] = 2; w[kPlay0 + g] = g % 8 == 0 ? 1.0f : 2.0f; }
+            const int warp[16] = { 62, 69, 72, 74, 77, 74, 72, 69,  67, 69, 72, 77, 79, 77, 72, 69 };   // D A C D F D C A | G A C F G F C A
+            w[kPageLane0 + 2] = 1; w[kPageDiv0 + 2] = 5;                     // page 3: LANE at 1/16
+            for (int j = 0; j < 16; ++j) { setNote(w, 32 + j, warp[j], 62, 24); w[kBus0 + 32 + j] = 1; w[kPlay0 + 32 + j] = j % 4 == 0 ? 1.0f : 2.0f; }
+            const int wbass[8] = { 38, 0, 34, 0, 41, 0, 36, 0 }, wpad[8] = { 50, 0, 46, 0, 53, 0, 48, 0 };   // D Bb F C, each tied over a bar
+            for (int st = 6; st < 8; ++st) { w[kStandalone0 + st] = 1; w[kStageDiv0 + st] = 1; }        // both ALONE at 1/2
+            w[kStageBus0 + 6] = 2; w[kStageBus0 + 7] = 4;                    // bass on bus 3, pad on bus 5
+            for (int j = 0, hb = 38, hp = 50; j < 8; ++j)
+            {
+                if (wbass[j]) { hb = wbass[j]; hp = wpad[j]; }
+                setNote(w, 48 + j, hb, 34, 24); w[kBus0 + 48 + j] = 0; w[kPlay0 + 48 + j] = wbass[j] ? 2.0f : 0.0f;
+                setNote(w, 56 + j, hp, 34, 24); w[kBus0 + 56 + j] = 0; w[kPlay0 + 56 + j] = wpad[j] ? 2.0f : 0.0f;
+            }
+            // bus 1 lead: triangle with a third sine, a piano-ish pluck, octave pair, echoes
+            voice(w, 0, kIdxWave, 1); voice(w, 0, kIdxAttack, 1); voice(w, 0, kIdxDecay, 650); voice(w, 0, kIdxSustain, 12); voice(w, 0, kIdxRelease, 500);
+            voice(w, 0, kIdxCutoff, 64); voice(w, 0, kIdxRes, 15); voice(w, 0, kIdxEnvAmt, 35); voice(w, 0, kIdxLevel, 70); voice(w, 0, kIdxAccent, 35);
+            w[kStack0 + 0 * kSP + kStVoices] = 2; w[kStack0 + 0 * kSP + kStInterval] = 12; w[kStack0 + 0 * kSP + kStDetune] = 6;
+            w[kStack0 + 0 * kSP + kStBlendWave] = 0; w[kStack0 + 0 * kSP + kStBlend] = 35; w[kSpread0 + 0] = 50;
+            sends(w, 0, 0, 20, 55, 45);
+            // bus 2 arpeggio: a narrow pulse, plucky filter envelope, wide pair; its MODE swept by LFO 2
+            voice(w, 1, kIdxWave, 3); voice(w, 1, kIdxGlide, 0); voice(w, 1, kIdxAttack, 1); voice(w, 1, kIdxDecay, 160); voice(w, 1, kIdxSustain, 5);
+            voice(w, 1, kIdxRelease, 180); voice(w, 1, kIdxCutoff, 52); voice(w, 1, kIdxRes, 35); voice(w, 1, kIdxEnvAmt, 45); voice(w, 1, kIdxLevel, 42);
+            w[kShape0 + 1] = 35;
+            w[kStack0 + 1 * kSP + kStVoices] = 2; w[kStack0 + 1 * kSP + kStDetune] = 10; w[kSpread0 + 1] = 160;
+            sends(w, 1, 0, 0, 40, 50);
+            // bus 3 sub: sine, round, sustained (tied), dry
+            voice(w, 2, kIdxWave, 0); voice(w, 2, kIdxAttack, 5); voice(w, 2, kIdxSustain, 90); voice(w, 2, kIdxRelease, 200); voice(w, 2, kIdxLevel, 85);
+            sends(w, 2, 0, 0, 0, 0);
+            // bus 5 pad: three saws in fifths, slow, soft, wide, lots of room
+            voice(w, 4, kIdxWave, 2); voice(w, 4, kIdxAttack, 450); voice(w, 4, kIdxDecay, 900); voice(w, 4, kIdxSustain, 85); voice(w, 4, kIdxRelease, 1600);
+            voice(w, 4, kIdxCutoff, 46); voice(w, 4, kIdxRes, 10); voice(w, 4, kIdxEnvAmt, 10); voice(w, 4, kIdxLevel, 38);
+            w[kStack0 + 4 * kSP + kStVoices] = 3; w[kStack0 + 4 * kSP + kStInterval] = 7; w[kStack0 + 4 * kSP + kStDetune] = 18; w[kSpread0 + 4] = 170;
+            sends(w, 4, 0, 50, 10, 80);
+            // the patchbay: three live INs re-assigned (double tap a name), three LFO cables
+            auto wcol = [](int b, int u) { return b / 4 * kCols + b % 4 * 3 + u; };
+            auto wcable = [&](int out, int in, int colour, float depth) { w[kCable0 + in] = (float)out; w[kCableCol0 + in] = (float)colour; w[kDepth0 + in] = depth; };
+            w[kInRole0 + 44] = (float)(kDMode + 1);                          // IN 45: MODE 2
+            w[kLfo0 + 1 * kLP + kLfoShape] = 0; w[kLfo0 + 1 * kLP + kLfoSync] = 1;   // LFO 2: sine over 4 bars
+            w[kBusVoice0 + 1 * kVP + kIdxMode] = 22.0f;
+            wcable(wcol(1, 2), 44, 10, 22.0f);                               // LFO 2 -> MODE 2: the arpeggio breathes through the band
+            w[kInRole0 + 46] = (float)(kDLevel + 2);                         // IN 47: LEVEL 3
+            w[kLfo0 + 2 * kLP + kLfoShape] = 2; w[kLfo0 + 2 * kLP + kLfoSync] = 5;   // LFO 3: saw up, 1/4
+            wcable(wcol(2, 2), 46, 1, 45.0f);                                // LFO 3 -> LEVEL 3: the bass pumps
+            w[kInRole0 + 47] = (float)(kDLevel + 4);                         // IN 48: LEVEL 5
+            w[kLfo0 + 4 * kLP + kLfoShape] = 2; w[kLfo0 + 4 * kLP + kLfoSync] = 5;   // LFO 5: saw up, 1/4
+            wcable(wcol(4, 2), 47, 8, 40.0f);                                // LFO 5 -> LEVEL 5: the pad pumps with it
+            // effects: dotted-eighth echoes, a big soft hall, a little chorus
+            w[kDlTime] = 2; w[kDlFb] = 42; w[kDlRet] = 45; w[kRvSize] = 85; w[kRvDamp] = 45; w[kRvRet] = 42; w[kChRet] = 35;
+            w[kVolume] *= 0.8f;
+            addProgram("Dream Wings", w);
         }
     }
 
