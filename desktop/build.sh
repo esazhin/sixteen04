@@ -9,7 +9,7 @@ E="$D/external"
 mkdir -p "$D/build"
 ${CXX:-g++} -std=c++20 -O2 -fPIC -shared -fvisibility=hidden -march=x86-64-v2 -DNDEBUG \
   -I"$E/clap/include" -I"$E/sst-basic-blocks/include" -I"$E/sst-filters/include" -I"$E/sst-waveshapers/include" \
-  -I"$E/sst-effects/include" -I"$R/sdk/framework" -I"$R/plugins/Sixteen04/src" -I"$D" \
-  "$D/clap_entry.cpp" -o "$D/build/Sixteen04.clap" -lpthread -ldl
+  -I"$E/sst-effects/include" $(pkg-config --cflags cairo x11) -I"$R/sdk/framework" -I"$R/plugins/Sixteen04/src" -I"$D" \
+  -static-libstdc++ -static-libgcc "$D/clap_entry.cpp" -x c "$D/glibc_compat.c" -x none -Wl,--wrap=sqrtf,--wrap=asinf -o "$D/build/Sixteen04.clap" $(pkg-config --libs cairo x11) -lpthread -ldl
 echo "built $D/build/Sixteen04.clap"
 if [ "$1" = "install" ]; then mkdir -p "$HOME/.clap" && cp "$D/build/Sixteen04.clap" "$HOME/.clap/" && echo "installed to ~/.clap"; fi

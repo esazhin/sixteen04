@@ -24,6 +24,8 @@
 
 #define SIXTEEN04_DESKTOP 1
 #include "Sixteen04.cpp"
+#include "gui_x11.h"
+#include <mutex>
 
 namespace {
 
@@ -87,7 +89,53 @@ struct Plug
     std::vector<Page> pages;                     // Bitwig's device panel / controller pages (remote controls)
     std::atomic<int> pendingProgram{ -1 };
     std::atomic<bool> pendingRescan{ false };
-    int program = 0;
+    std::atomic<int> program{ 0 };
+    // the editor: edits made there, to report to the host (value / gesture begin / gesture end)
+    struct OutEv { int type; int id; double v; };
+    std::mutex outMx;
+    std::vector<OutEv> outQ;
+    std::unique_ptr<sixteen04ui::X11Window> gui;
+    void queue(int type, int id, double v)
+    {
+        { std::lock_guard<std::mutex> l(outMx); if (outQ.size() < 4096) outQ.push_back({ type, id, v }); }
+        if (hostParams) hostParams->request_flush(host);
+    }
+    // audio / flush thread: hand the editor's edits to the host (never blocks: try_lock)
+    void emitQueued(const clap_output_events_t* out)
+    {
+        if (!out) return;
+        std::unique_lock<std::mutex> l(outMx, std::try_to_lock);
+        if (!l.owns_lock() || outQ.empty()) return;
+        for (auto& q : outQ)
+        {
+            if (q.type == 0)
+            {
+                clap_event_param_value_t e{}; e.header.size = sizeof e; e.header.space_id = CLAP_CORE_EVENT_SPACE_ID; e.header.type = CLAP_EVENT_PARAM_VALUE;
+                e.param_id = (clap_id)q.id; e.note_id = -1; e.port_index = -1; e.channel = -1; e.key = -1; e.value = q.v;
+                out->try_push(out, &e.header);
+            }
+            else
+            {
+                clap_event_param_gesture_t e{}; e.header.size = sizeof e; e.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+                e.header.type = q.type == 1 ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END; e.param_id = (clap_id)q.id;
+                out->try_push(out, &e.header);
+            }
+        }
+        outQ.clear();
+    }
+    sixteen04ui::EditorHost editorHost()
+    {
+        sixteen04ui::EditorHost h; h.eng = eng.get();
+        h.set = [this](int id, double v) {
+            if (id < 0 || id >= nParams) return;
+            if (isFloat(id)) eng->setNormalised(id, (float)v); else eng->set(id, (float)v);
+            if (isExposed(id)) queue(0, id, toHost(id));
+        };
+        h.setProgram = [this](int prog) { pendingProgram.store(prog); program.store(prog); if (host) host->request_callback(host); };
+        h.program = [this] { return program.load(); };
+        h.gesture = [this](int id, bool on) { if (isExposed(id)) queue(on ? 1 : 2, id, 0.0); };
+        return h;
+    }
 
     static Plug* of(const clap_plugin_t* p) { return static_cast<Plug*>(p->plugin_data); }
 
@@ -189,7 +237,7 @@ bool pInit(const clap_plugin_t* p)
     s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel }); };
     return true;
 }
-void pDestroy(const clap_plugin_t* p) { delete Plug::of(p); }
+void pDestroy(const clap_plugin_t* p) { Plug* s = Plug::of(p); s->gui.reset(); delete s; }
 bool pActivate(const clap_plugin_t* p, double sr, uint32_t, uint32_t maxFrames)
 {
     Plug* s = Plug::of(p);
@@ -246,6 +294,7 @@ clap_process_status pProcess(const clap_plugin_t* p, const clap_process_t* pr)
         }
     s->notesOut.clear();
     s->eng->run(outs, 2 * kPairs, frames, s->midi.data(), (int)s->midi.size(), t);
+    s->emitQueued(pr->out_events);
     if (pr->out_events)
         for (auto& n : s->notesOut)
         {
@@ -343,9 +392,10 @@ bool parFromText(const clap_plugin_t* p, clap_id id, const char* text, double* v
     if (!num) return false;
     *v = cand; return true;
 }
-void parFlush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*)
+void parFlush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
 {
     Plug* s = Plug::of(p);
+    s->emitQueued(out);
     if (!in) return;
     const uint32_t n = in->size(in);
     for (uint32_t k = 0; k < n; ++k)
@@ -427,8 +477,38 @@ bool rcGet(const clap_plugin_t* p, uint32_t i, clap_remote_controls_page_t* page
 }
 const clap_plugin_remote_controls_t kRemote = { rcCount, rcGet };
 
+// ---- gui (X11, fixed size) ----------------------------------------------------------------------------------------
+bool guiApi(const clap_plugin_t*, const char* api, bool floating) { return !std::strcmp(api, CLAP_WINDOW_API_X11) && !floating; }
+bool guiPref(const clap_plugin_t*, const char** api, bool* floating) { *api = CLAP_WINDOW_API_X11; *floating = false; return true; }
+bool guiCreate(const clap_plugin_t* p, const char* api, bool floating)
+{
+    if (!guiApi(p, api, floating)) return false;
+    Plug* s = Plug::of(p);
+    s->gui = std::make_unique<sixteen04ui::X11Window>(s->editorHost());
+    return true;
+}
+void guiDestroy(const clap_plugin_t* p) { Plug::of(p)->gui.reset(); }
+bool guiScale(const clap_plugin_t*, double) { return false; }
+bool guiSize(const clap_plugin_t*, uint32_t* w, uint32_t* h) { *w = sixteen04ui::Editor::W; *h = sixteen04ui::Editor::H; return true; }
+bool guiCanResize(const clap_plugin_t*) { return false; }
+bool guiHints(const clap_plugin_t*, clap_gui_resize_hints_t*) { return false; }
+bool guiAdjust(const clap_plugin_t*, uint32_t* w, uint32_t* h) { *w = sixteen04ui::Editor::W; *h = sixteen04ui::Editor::H; return true; }
+bool guiSetSize(const clap_plugin_t*, uint32_t w, uint32_t h) { return w == (uint32_t)sixteen04ui::Editor::W && h == (uint32_t)sixteen04ui::Editor::H; }
+bool guiParent(const clap_plugin_t* p, const clap_window_t* win)
+{
+    Plug* s = Plug::of(p);
+    return s->gui && win && s->gui->open((unsigned long)win->x11);
+}
+bool guiTransient(const clap_plugin_t*, const clap_window_t*) { return false; }
+void guiTitle(const clap_plugin_t*, const char*) {}
+bool guiShow(const clap_plugin_t* p) { Plug* s = Plug::of(p); if (!s->gui) return false; s->gui->setVisible(true); return true; }
+bool guiHide(const clap_plugin_t* p) { Plug* s = Plug::of(p); if (!s->gui) return false; s->gui->setVisible(false); return true; }
+const clap_plugin_gui_t kGui = { guiApi, guiPref, guiCreate, guiDestroy, guiScale, guiSize, guiCanResize, guiHints, guiAdjust, guiSetSize,
+                                 guiParent, guiTransient, guiTitle, guiShow, guiHide };
+
 const void* pExt(const clap_plugin_t*, const char* id)
 {
+    if (!std::strcmp(id, CLAP_EXT_GUI)) return &kGui;
     if (!std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS)) return &kRemote;
     if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &kParams;
     if (!std::strcmp(id, CLAP_EXT_STATE)) return &kState;

@@ -26,9 +26,25 @@ Locations → Plug-ins*, make sure `~/.clap` is scanned, then **Sixteen04** show
 | **Notes out** | The sequence (OUTPUT on): route it to any other instrument in the DAW. |
 | **State** | Saved with the project: patterns, voices, the whole patchbay. |
 
-There is **no editor window yet**: the DAW shows its generic parameter list (automatable parameters only —
-the patchbay's cables and jack roles live in the saved state and the presets). The desktop editor, with all four
-pages at once and real patch cables, is the next step.
+### The editor window
+
+A first desktop editor (cairo on X11, 1280×935): **all four pages at once**, each step's fader with its note and
+its BUS / PLAY / CONTROL cells under it, live playheads, the play settings across the top (preset, STEP, GATE,
+QUANT, FOLLOW, ORDER, HUMANIZE, VOLUME) and the eight voices along the bottom (wave, FILTER MODEL, cutoff, reso,
+env, decay, release, mode, level). Drag faders and sliders; click a cell to step through its choices (right-click
+steps back); the mouse wheel nudges (a semitone on quantized faders); right-click a slider for its default. Edits
+reach the DAW as normal parameter changes, so they can be recorded as automation and undone.
+Not in the editor yet: the patchbay (it plays, and is saved, but is edited through presets for now), the stacks,
+LFOs and envelopes beyond decay/release (all of them are in the DAW's parameter list and the remote-control pages).
+
+The DAW's own parameter list and **36 remote-control pages** (Bitwig's device panel and controllers: Play, Pages,
+Steps 1–64, each bus's Sound / Filter / Stack-LFO, FX) cover every automatable parameter.
+
+### Portability
+
+Built with GCC 16 / glibc 2.44, but loads in older runtimes: libstdc++ is linked statically and two libm symbols
+are pinned to their original versions (`glibc_compat.c`). Checked inside Bitwig's Flatpak runtime
+(freedesktop 25.08, glibc 2.42): the plugin loads, plays and opens its editor there.
 
 ## Testing without a DAW
 
@@ -36,6 +52,9 @@ pages at once and real patch cables, is the next step.
 g++ -std=c++20 -O1 -Idesktop/external/clap/include desktop/tools/clap_host.cpp -o desktop/build/clap_host -ldl
 desktop/build/clap_host desktop/build/Sixteen04.clap "Dream Wings" out.wav 30 138 "B1 Filter Model=LADDER"
 ```
+
+`tools/gui_test.cpp` opens the editor in a real X11 window through the CLAP gui extension, plays 3 s, clicks a
+cell and saves a screenshot; `tools/editor_png.cpp` renders the editor straight to a PNG (no window).
 
 `clap_host` loads the plugin, picks a preset, sets any parameters by name, plays the transport and writes a WAV
 (plus a state round-trip check). `tools/calibrate.py` re-measures the filter models' level trims;
