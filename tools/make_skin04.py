@@ -44,7 +44,8 @@ JACKS, COLS = 48, 12               # PATCH: 4 rows x 12 (Eugene 2026-12-06: the 
 (P_JACKTAP, P_PATCHARMED, P_PATCHMSG, P_PATCHSEL, P_PATCHINFO, P_SELDEPTH, P_SELMODE, P_SELCOLOUR, P_UNPATCH) = range(1072, 1081)
 P_SHAPE0 = 1081                   # per bus: SHAPE
 P_OUTROLE0, P_INROLE0, P_SELTYPE, P_SELITEM, P_SHOWSW = 1089, 1137, 1185, 1186, 1187   # PATCH: roles, TYPE / ITEM, back view
-NUM_PARAMS = 1188
+P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the nearest tick while quantized)
+NUM_PARAMS = 1252
 # Double-tap on a jack's name: the MPC's full-screen list of roles. It opened EMPTY for plugins in an early test
 # (Sixteen01); the role lists are proper replacementStrings now, so it is tried again. If it is still empty on the
 # Live III, set this to "knob overlay" (the side panel's TYPE / ITEM boxes always work).
@@ -358,12 +359,19 @@ def seq_tab(local_defs, page):
         rect = (x - FAD_W / 2, FAD_Y - 8, FAD_W, FAD_H + 16)
         fader = lambda cap, h: {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical", "thumbImage": cap,
                                 "thumbTrackVisible": False, "revealedImage": "", "handleName": h}
-        inner = []
+        # the cap you see: display only (the engine puts it on the note that plays), lit while its step sounds
+        # (Eugene 2026-12-06: the touched fader moved freely and the lit cap sat above / below it)
+        caps = [entry("cap", "Slider", fader("cap_white.png", f"Parameter {P_SHOWN0 + g}"), (0, 0, rect[2], rect[3])),
+                entry("cap lit", "Slider", fader("cap_blue.png", f"Parameter {P_SHOWN0 + g}"), (0, 0, rect[2], rect[3]),
+                      hide=when(P_PH + stage, i % 8 + 1, 9))]
+        cdef = component(caps); cdef["ignoreMousePresses"] = True
+        local_defs.append({"key": f"caps{g+1}", "value": cdef})
+        kids.append(entry(f"caps {g+1}", f"caps{g+1}", {"version": 1, "handleName": "Data"}, rect,
+                          remap=[{"key": "Data", "value": f"Parameter {P_SHOWN0 + g}"}]))
+        inner = []                                        # the fader you touch: a faint ghost where the finger is
         for q in (0, 1, 2):
-            inner.append(entry(f"fader q{q}", "Slider", fader("cap_white.png", fader_handle(g, q)), (0, 0, rect[2], rect[3]),
+            inner.append(entry(f"fader q{q}", "Slider", fader("cap_ghost.png", fader_handle(g, q)), (0, 0, rect[2], rect[3]),
                                hide=quant_only(q)))
-            inner.append(entry(f"fader q{q} lit", "Slider", fader("cap_blue.png", fader_handle(g, q)), (0, 0, rect[2], rect[3]),
-                               hide=quant_only(q) + when(P_PH + stage, i % 8 + 1, 9)))
         name = f"fad{g+1}"
         local_defs.append({"key": name, "value": component(inner, [action("Mouse Down", "Q-Link", f"Parameter {P_PITCH + g}")])})
         kids.append(entry(f"fader {g+1}", name, {"version": 1, "handleName": "Data"}, rect, focus="Yes",
@@ -940,6 +948,9 @@ def main():
     for pg in range(PAGES):
         make_background(o(f"bg_seq{pg+1}.png"), pg)
     make_cap(o("cap_white.png"), False); make_cap(o("cap_blue.png"), True)
+    gh = Image.new("RGBA", (CAP_W + 16, CAP_H + 16), (0, 0, 0, 0)); d = ImageDraw.Draw(gh)   # the touched fader: a ghost
+    d.rounded_rectangle([8, 8, 8 + CAP_W - 1, 8 + CAP_H - 1], 3, outline=(255, 255, 255, 110), width=2)
+    gh.save(o("cap_ghost.png"))
     for b in range(8):
         make_fader_background(o(f"bg_voice{b+1}.png"), f"VOICE  -  BUS {b+1}", VOICE_LAYOUT,
                               "Each bus has its own voice; press VOICE again for the next bus.   AMP ENV shapes the level, FILTER ENV drives ENV AMT.   SENDS: the FX page.",

@@ -257,7 +257,9 @@ public:
         kInRole0 = kOutRole0 + kJacks,      //   per IN: its role (dest id 0..95)
         kSelType = kInRole0 + kJacks, kSelItem,   // side panel TYPE / ITEM
         kShowSwitches,                      //   PATCH: the back of the bay - one big N / H / T per column instead of the jacks of the selected jack's role (after the roles: loads stay consistent)
-        kNumParams
+        kPitchShown0,                       // per step, UI: the fader cap you see - on the nearest tick while quantized (Eugene
+                                            //   2026-12-06: the touched fader moved freely; the lit cap sat above / below it)
+        kNumParams = kPitchShown0 + kSteps
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -419,6 +421,7 @@ public:
             quiet(mpc::intParam("seltype", "Jack Type", 0, 10, roleGroup(true, defOutRole(0))));
             quiet(mpc::intParam("selitem", "Jack Item", 0, 15, 0));
             quiet(mpc::boolParam("showswitches", "Show Switches", false));
+            for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
@@ -630,7 +633,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 180;                 // 0.1.8.0
+        i.version = 190;                 // 0.1.9.0
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
@@ -1628,6 +1631,13 @@ private:
             // 2. a fader let go off the semitone grid settles onto the nearest tick (after 300 ms without change)
             const int q = getInt(kQuant);
             const int semis = q == 1 ? 12 : (q == 2 ? 24 : 0);
+            // 2a. the cap you see sits on the note that plays - it jumps tick to tick while you drag (the MPC draws the
+            //     touched fader where the finger is: that one is only a faint ghost now)
+            for (int i = 0; i < kSteps; ++i)
+            {
+                const float v = get(kPitch0 + i), shownV = semis ? std::round(v * (float)semis) / (float)semis : v;
+                if (std::fabs(get(kPitchShown0 + i) - shownV) > 1e-5f) { set(kPitchShown0 + i, shownV); notifyHostParameterChanged(kPitchShown0 + i); }
+            }
             for (int i = 0; semis && i < kSteps; ++i)
             {
                 const float v = get(kPitch0 + i);

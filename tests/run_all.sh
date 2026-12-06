@@ -36,6 +36,8 @@ g++ -std=c++17 -O2 $INC4 phase_test.cpp -o "$OUT/phase_test" -ldl -lpthread
 echo "== 04 phase";         "$OUT/phase_test" | tail -1
 g++ -std=c++17 -O2 $INC4 env_test.cpp -o "$OUT/env_test"
 echo "== 04 envelope times"; "$OUT/env_test" | tail -1
+g++ -std=c++17 -O1 $INC4 shown_test.cpp -o "$OUT/shown_test" -ldl -lpthread
+echo "== 04 fader caps";    "$OUT/shown_test" | tail -1
 # --- Sixteen04 under AddressSanitizer + UBSan (memory bugs: 2026-12-05 the reverb read past its buffer) ---
 for t in fx_test stack_test gate_test spread_test fenv_test patch_test phase_test env_test; do
   g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer $INC4 $t.cpp -o "$OUT/${t}_asan" -ldl -lpthread
