@@ -119,19 +119,21 @@ inline std::string jackName(bool out, int k)
 // and IN of rows 1-2 has a role, picked by group (TYPE) and ITEM. The default layout is the factory one above.
 // OUT roles = the 64 factory OUT names (ids as above). IN roles (dest ids):
 enum { kDVca = 0, kDCut = 8, kDPitch = 16, kDShape = 24, kDReso = 32, kDLevel = 40, kDLfoRate = 48,
-       kDDrive = 56, kDChorus, kDDlyFb, kDRevSize, kDTransp, kDGate, kDHuman, kDVolume, kDPages = 64, kDStages = 80, kInRoles = 96 };
+       kDDrive = 56, kDChorus, kDDlyFb, kDRevSize, kDTransp, kDGate, kDHuman, kDVolume, kDPages = 64, kDStages = 80, kDMode = 96, kInRoles = 104 };   // MODE b: added 2026-12-06 (after the rest: ids stay)
 constexpr int kOutRoles = 80;                    // + GATE b (64..71): bus b's note is sounding; NOTE b (72..79): its pitch, 1.0 = an octave from C3
 struct RoleGroup { const char* name; int first, count; };
-constexpr int kOutGroupCount = 8, kInGroupCount = 11;
+constexpr int kOutGroupCount = 8, kInGroupCount = 12;
 const RoleGroup kOutGroups[kOutGroupCount] = { { "ENVELOPE", 0, 16 }, { "LFO", 16, 8 }, { "PADS", 24, 3 }, { "CLOCK", 27, 5 }, { "PAGES", 32, 16 },
                                                { "STAGES", 48, 16 }, { "BUS GATE", 64, 8 }, { "BUS NOTE", 72, 8 } };
 const RoleGroup kInGroups[kInGroupCount] = { { "VCA", 0, 8 }, { "CUTOFF", 8, 8 }, { "PITCH", 16, 8 }, { "SHAPE", 24, 8 }, { "RESO", 32, 8 }, { "LEVEL", 40, 8 },
-                                  { "LFO RATE", 48, 8 }, { "FX", 56, 4 }, { "GLOBAL", 60, 4 }, { "PAGES", 64, 16 }, { "STAGES", 80, 16 } };
+                                  { "LFO RATE", 48, 8 }, { "FX", 56, 4 }, { "GLOBAL", 60, 4 }, { "PAGES", 64, 16 }, { "STAGES", 80, 16 },
+                                  { "FILTER MODE", 96, 8 } };
 inline std::string inRoleName(int d)
 {
     if (d < 56) { static const char* g[7] = { "VCA ", "CUT ", "PITCH ", "SHAPE ", "RESO ", "LEVEL ", "RATE " }; return g[d / 8] + std::to_string(d % 8 + 1); }
     if (d < 64) { static const char* f[8] = { "DRIVE", "CHORUS", "DLY FB", "REV SIZE", "TRANSP", "GATE", "HUMANIZE", "VOLUME" }; return f[d - 56]; }
     if (d < 80) { static const char* q[4] = { " STEP", " RESET", " TRANSP", " RND" }; return "P" + std::to_string((d - 64) / 4 + 1) + q[(d - 64) % 4]; }
+    if (d >= kDMode) return "MODE " + std::to_string(d - kDMode + 1);
     static const char* q[2] = { " STEP", " TRANSP" };
     return "S" + std::to_string((d - 80) / 2 + 1) + q[(d - 80) % 2];
 }
@@ -170,7 +172,7 @@ inline int defMode(int) { return kModeT; }
 inline float defDepth(int k)
 {
     const int d = defInRole(k);
-    return d < kDPitch || d == kDTransp || d >= kDPages ? 100.0f : d < kDShape ? 10.0f : 50.0f;   // PITCH 10 % = +-1.2 st
+    return d < kDPitch || d == kDTransp || (d >= kDPages && d < kDMode) ? 100.0f : d < kDShape ? 10.0f : 50.0f;   // PITCH 10 % = +-1.2 st
 }
 enum { kStVoices = 0, kStDetune, kStInterval, kStBlendWave, kStBlend };   // per-bus voice settings, in this order:
 enum { kIdxWave = 0, kIdxAttack, kIdxDecay, kIdxSustain, kIdxRelease, kIdxCutoff, kIdxRes, kIdxEnvAmt,
@@ -329,7 +331,7 @@ public:
                 const std::string sid = "send" + std::to_string(q + 1), snm = "Send " + std::to_string(q + 1);
                 addParam(mpc::floatParam(id(sid.c_str()).c_str(), nm(snm.c_str()).c_str(), 0.0f, 100.0f, pr[kIdxSend1 + q], "%", 0));
             }
-            addParam(mpc::choiceParam(id("mode").c_str(), nm("Filter").c_str(), { "LP", "BP", "HP" }, (int)pr[kIdxMode]));
+            addParam(mpc::floatParam(id("mode").c_str(), nm("Filter").c_str(), 0.0f, 100.0f, pr[kIdxMode] * 50.0f, "", 0));   // LP 0 .. BP 50 .. HP 100
             addParam(mpc::floatParam(id("drive").c_str(), nm("Drive").c_str(), 0.0f, 100.0f, pr[kIdxDrive], "%", 0));
             addParam(mpc::floatParam(id("accent").c_str(), nm("Accent").c_str(), 0.0f, 100.0f, pr[kIdxAccent], "%", 0));
             addParam(mpc::floatParam(id("eqlow").c_str(), nm("EQ Low").c_str(), -12.0f, 12.0f, pr[kIdxEqLow], "dB", 1));
@@ -418,7 +420,7 @@ public:
                 addParam(mpc::floatParam(("b" + std::to_string(b + 1) + "_shape").c_str(), ("B" + std::to_string(b + 1) + " Shape").c_str(), 0.0f, 100.0f, 50.0f, "%", 0));
             for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("outrole%d", k).c_str(), ("Out Role " + std::to_string(k + 1)).c_str(), 0, kOutRoles - 1, defOutRole(k)));
             for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("inrole%d", k).c_str(), ("In Role " + std::to_string(k + 1)).c_str(), 0, kInRoles - 1, defInRole(k)));
-            quiet(mpc::intParam("seltype", "Jack Type", 0, 10, roleGroup(true, defOutRole(0))));
+            quiet(mpc::intParam("seltype", "Jack Type", 0, kInGroupCount - 1, roleGroup(true, defOutRole(0))));
             quiet(mpc::intParam("selitem", "Jack Item", 0, 15, 0));
             quiet(mpc::boolParam("showswitches", "Show Switches", false));
             for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
@@ -448,7 +450,8 @@ public:
         auto voice = [](std::vector<float>& v, int bus, int idx, float val)
         {
             // preset numbers are written in the old units (the sound they were made with): converted here (2026-12-06)
-            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::oldMsFader(val) : idx == kIdxRes ? sixteen04::oldResFader(val) : val;
+            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::oldMsFader(val) : idx == kIdxRes ? sixteen04::oldResFader(val)
+                          : idx == kIdxMode ? val * 50.0f : val;   // old LP / BP / HP 0 / 1 / 2 -> the MODE fader
             v[kBusVoice0 + bus * kVP + idx] = idx == kIdxSustain ? sixteen04::sustainFader(val) : t;
             if (idx >= kIdxAttack && idx <= kIdxRelease) v[kFEnv0 + bus * kFEP + (idx - kIdxAttack)] = t;   // filter env follows
         };
@@ -646,6 +649,7 @@ public:
         for (Voice& v : voices_)
         {
             v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate); v.filt.setSampleRate(sampleRate); v.filtR.setSampleRate(sampleRate);
+            v.lowCut.setSampleRate(sampleRate); v.lowCutR.setSampleRate(sampleRate);
             for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
         }
         (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
@@ -653,7 +657,7 @@ public:
     }
     void reset() override
     {
-        for (Voice& v : voices_) { v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); }
+        for (Voice& v : voices_) { v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset(); }
         drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
     }
@@ -701,6 +705,17 @@ public:
         if (index >= kPitch0 && index < kPitch0 + kSteps) { out = noteName(noteForValue(plain, base((index - kPitch0) / 16))); return true; }
         if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && ((index - kBusVoice0) % kVP == kIdxDecay || (index - kBusVoice0) % kVP == kIdxRelease))
         { out = sixteen04::msText(sixteen04::faderMs(plain)); return true; }
+        if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && (index - kBusVoice0) % kVP == kIdxMode)
+        {   // the band it passes, at this bus's cutoff knob
+            const float m = plain / 100.0f, fc = cutoffHz(get(index - kIdxMode + kIdxCutoff));
+            auto hz = [](float f) { char b[16]; if (f >= 1000.0f) std::snprintf(b, sizeof b, "%.1fk", f / 1000.0f); else std::snprintf(b, sizeof b, "%.0f", f); return std::string(b); };
+            if (m < 0.01f) out = "LP";
+            else if (m > 0.99f) out = "HP";
+            else if (std::fabs(m - 0.5f) < 0.01f) out = "BP";
+            else if (m < 0.5f) out = hz(std::pow(10.0f, 1.0f - 2.0f * m) * std::pow(fc, 2.0f * m)) + "-" + hz(fc);
+            else out = hz(fc) + "-" + hz(std::pow(fc, 2.0f - 2.0f * m) * std::pow(20000.0f, 2.0f * m - 1.0f));
+            return true;
+        }
         if (index >= kFEnv0 && index < kFEnv0 + kBuses * kFEP && ((index - kFEnv0) % kFEP == kFeDec || (index - kFEnv0) % kFEP == kFeRel))
         { out = sixteen04::msText(sixteen04::faderMs(plain)); return true; }
         if (index >= kStageShare0 && index < kStageShare0 + kStages)
@@ -1125,7 +1140,9 @@ private:
     // --- built-in voices: one per bus ---------------------------------------------
     struct Voice
     {
-        sixteen04::Env env, fenv; sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; mpc::dsp::SVF filt; mpc::dsp::WhiteNoise noise;
+        sixteen04::Env env, fenv;
+        mpc::dsp::SVF lowCut, lowCutR;                      // MODE: the band's low edge (before the main filter)
+        sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; mpc::dsp::SVF filt; mpc::dsp::WhiteNoise noise;
         float cur = 60.0f, target = 60.0f, vel = 0.8f;
         bool accent = false;
         mpc::dsp::Biquad eqLo, eqHi;
@@ -1219,10 +1236,16 @@ private:
             // ACCENT (303-style): louder, and the envelope opens the filter further (a sweep on every accent)
             const float acc = v.accent ? p[kIdxAccent] / 100.0f : 0.0f;
             const float gain = (0.25f + 0.75f * std::pow(v.vel, 1.3f)) * (1.0f + 0.9f * acc) * (p[kIdxLevel] / 100.0f) * vol * 0.5f;
-            const int mode = (int)std::lround(p[kIdxMode]);
-            const mpc::dsp::SVF::Mode fmode = mode == 1 ? mpc::dsp::SVF::Mode::Bandpass : mode == 2 ? mpc::dsp::SVF::Mode::Highpass
-                                                                                         : mpc::dsp::SVF::Mode::Lowpass;
-            v.filt.setDrive(1.0f + 9.0f * p[kIdxDrive] / 100.0f); v.filtR.setDrive(1.0f + 9.0f * p[kIdxDrive] / 100.0f);
+            // MODE (Eugene 2026-12-06): one fader, LP 0 % -> BP 50 % -> HP 100 %. Two stages, always in the same order:
+            // a low cut (its edge climbs from 10 Hz to the cutoff over the lower half) and the main low-pass (its edge
+            // rises from the cutoff to 20 kHz over the upper half). Resonance sits on whichever edge is at the cutoff,
+            // shared across the middle so the sweep never jumps.
+            const float modeKnob = p[kIdxMode] / 100.0f;
+            float modeNow = modeKnob;
+            const bool modeJack = R.n[kDMode + b] > 0;
+            const float drv = 1.0f + 9.0f * p[kIdxDrive] / 100.0f;
+            v.lowCut.setDrive(drv); v.lowCutR.setDrive(drv); v.filt.setDrive(1.0f); v.filtR.setDrive(1.0f);
+            using FM = mpc::dsp::SVF::Mode;
             const bool eq = std::fabs(p[kIdxEqLow]) > 0.05f || std::fabs(p[kIdxEqHigh]) > 0.05f;
             if (eq)
             {
@@ -1257,11 +1280,15 @@ private:
                         if (useB) { v.oscB[k].setFrequency(hz); v.oscB[k].set(waveB, shapeNow); }
                     }
                     const float res = std::min(1.0f, std::max(0.0f, resKnob + sum(kDReso + b, i)));
+                    if (modeJack) modeNow = std::min(1.0f, std::max(0.0f, modeKnob + sum(kDMode + b, i)));
                     const float oct = envAmt * 5.0f * fe + acc * 2.5f * ownFe[i] + keyTrack * (v.cur - 60.0f) / 12.0f + velFilt * 2.0f * (v.vel - 0.6f);
                     float fc = cutoff * std::exp2(oct);
                     fc = fc < 20.0f ? 20.0f : (fc > 18000.0f ? 18000.0f : fc);
-                    const float sres = sixteen04::svfResonance(res, fc);
-                    v.filt.set(fc, sres); v.filtR.set(fc, sres);
+                    const float lo = modeNow < 0.5f ? std::pow(10.0f, 1.0f - 2.0f * modeNow) * std::pow(fc, 2.0f * modeNow) : fc;
+                    const float hi = modeNow > 0.5f ? std::pow(fc, 2.0f - 2.0f * modeNow) * std::pow(20000.0f, 2.0f * modeNow - 1.0f) : fc;
+                    const float w = std::min(1.0f, std::max(0.0f, (modeNow - 0.4f) / 0.2f));   // resonance: main -> low cut
+                    const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
+                    v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi); v.filtR.set(hi, rHi);
                 }
                 float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
                 for (int k = 0; k < nv; ++k)
@@ -1277,17 +1304,17 @@ private:
                     const float nz = v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f));
                     src += nz; srcR += nz;
                 }
-                float x = v.filt.process(src, fmode);
+                float x = v.filt.process(v.lowCut.process(src, FM::Highpass), FM::Lowpass);
                 if (eq) x = v.eqHi.process(v.eqLo.process(x));
                 x *= e * gain;
                 float xr = x;                             // mono unless spread: then the right side has its own filter
                 if (stereo)
                 {
-                    xr = v.filtR.process(srcR, fmode);
+                    xr = v.filtR.process(v.lowCutR.process(srcR, FM::Highpass), FM::Lowpass);
                     if (eq) xr = v.eqHiR.process(v.eqLoR.process(xr));
                     xr *= e * gain;
                 }
-                else v.filtR.process(src, fmode);        // keep the right filter in step, so spreading later doesn't click
+                else v.filtR.process(v.lowCutR.process(src, FM::Highpass), FM::Lowpass);        // keep the right filter in step, so spreading later doesn't click
                 if (dL) dL[i] += x;
                 if (dR) dR[i] += xr;
                 for (int q = 0; q < 4; ++q)
@@ -1546,7 +1573,7 @@ private:
     {
         const int j = getInt(kPatchSel), k = j % kJacks;
         const int role = j < kJacks ? getInt(kOutRole0 + k) : getInt(kInRole0 + k);
-        const bool soon = j < kJacks ? (role >= 32 && role < 64) : role >= kDPages;   // pages / stages: wired next update
+        const bool soon = j < kJacks ? (role >= 32 && role < 64) : (role >= kDPages && role < kDMode);   // pages / stages: wired next update
         return infoBase(j, k) + (soon ? "  (next update)" : "");
     }
     std::string infoBase(int j, int k) const

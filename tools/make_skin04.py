@@ -54,11 +54,12 @@ OUT_GROUPS = [("ENVELOPE", 0, 16), ("LFO", 16, 8), ("PADS", 24, 3), ("CLOCK", 27
               ("BUS GATE", 64, 8), ("BUS NOTE", 72, 8)]
 def out_role_name(s): return jack_name(True, s) if s < 64 else ("GATE " if s < 72 else "NOTE ") + str(s % 8 + 1)
 IN_GROUPS = [("VCA", 0, 8), ("CUTOFF", 8, 8), ("PITCH", 16, 8), ("SHAPE", 24, 8), ("RESO", 32, 8), ("LEVEL", 40, 8),
-             ("LFO RATE", 48, 8), ("FX", 56, 4), ("GLOBAL", 60, 4), ("PAGES", 64, 16), ("STAGES", 80, 16)]
+             ("LFO RATE", 48, 8), ("FX", 56, 4), ("GLOBAL", 60, 4), ("PAGES", 64, 16), ("STAGES", 80, 16), ("FILTER MODE", 96, 8)]
 def in_role_name(d):
     if d < 56: return ["VCA ", "CUT ", "PITCH ", "SHAPE ", "RESO ", "LEVEL ", "RATE "][d // 8] + str(d % 8 + 1)
     if d < 64: return ["DRIVE", "CHORUS", "DLY FB", "REV SIZE", "TRANSP", "GATE", "HUMANIZE", "VOLUME"][d - 56]
     if d < 80: return "P%d" % ((d - 64) // 4 + 1) + [" STEP", " RESET", " TRANSP", " RND"][(d - 64) % 4]
+    if d >= 96: return "MODE %d" % (d - 95)
     return "S%d" % ((d - 80) // 2 + 1) + [" STEP", " TRANSP"][(d - 80) % 2]
 def role_list(out):
     """The full-screen list: every role with its group, in group order."""
@@ -932,7 +933,7 @@ def replacement_strings():
         rs += [(P_PAGELANE + pg, ["Chain", "Lane"]), (P_PAGEORDER + pg, ["FW", "BW", "RND", "OSC"]), (P_PAGEDIV + pg, DIVS)]
     for st in range(8):
         rs += [(P_STAGERND + st, onoff), (P_ALONE + st, onoff), (P_STAGEDIV + st, DIVS), (P_STAGEBUS + st, buses)]
-    rs += [(pv(b, K_WAVE), ["Sine", "Triangle", "Saw", "Square", "Pulse", "Noise"]) for b in range(8)] + [(pv(b, K_MODE), ["LP", "BP", "HP"]) for b in range(8)] + [(pv(b, K_ON), onoff) for b in range(8)]
+    rs += [(pv(b, K_WAVE), ["Sine", "Triangle", "Saw", "Square", "Pulse", "Noise"]) for b in range(8)] + [(pv(b, K_ON), onoff) for b in range(8)]
     for g in range(TOTAL):
         rs += [(P_BUS + g, ["Stage Bus", "Bus 2", "Bus 1"]), (P_PLAY + g, ["Tie", "Accent", "Play"]),
                (P_CTL + g, ["Reset", "Skip", "Rest"]), (P_CTLON + g, onoff)]

@@ -73,6 +73,38 @@ int main()
         auto x = render({ { W, (float)w }, { S + kStVoices, 2 }, { S + kStInterval, 12 }, { S + kStDetune, 0.0f } }, 22050);
         CHECK(mag(x, 440) > 0.55 * one[w] && mag(x, 220) > 0.55 * one[w], "%s +12: 220 %.3f 440 %.3f (one %.3f)", kWave[w], mag(x, 220), mag(x, 440), one[w]);
     }
+    {   // FILTER MODE morph (2026-12-06): LP 0 -> band -> BP 50 -> band -> HP 100, at cutoff 1 kHz, a saw on A3 (220 Hz)
+        const int M = P::kBusVoice0 + kIdxMode, C = P::kBusVoice0 + kIdxCutoff;
+        const float c1k = 100.0f * std::log(1000.0f / 30.0f) / std::log(16000.0f / 30.0f);
+        auto at = [&](float m) { return render({ { W, 2 }, { C, c1k }, { M, m } }, 22050); };
+        auto lp = at(0), b40 = at(40), b75 = at(75), hp = at(100), bp = at(50);
+        auto db = [](double a, double b) { return 20 * std::log10(a / b); };
+        std::printf("mode  220 Hz / 880 / 2200 / 8800:\n");
+        for (auto* x : { &lp, &b40, &bp, &b75, &hp }) std::printf("   %6.1f %6.1f %6.1f %6.1f dB\n", 20*std::log10(mag(*x,220)), 20*std::log10(mag(*x,880)), 20*std::log10(mag(*x,2200)), 20*std::log10(mag(*x,8800)));
+        CHECK(db(mag(b40, 220), mag(lp, 220)) < -6, "40 %%: the low edge has climbed past 220 Hz");
+        CHECK(db(mag(b40, 880), mag(lp, 880)) > -4, "40 %%: 880 Hz (near the cutoff) still there");
+        CHECK(db(mag(b75, 2200), mag(lp, 2200)) > 8, "75 %%: the band opened above the cutoff (2.2 kHz)");
+        CHECK(db(mag(b75, 220), mag(lp, 220)) < -12, "75 %%: lows gone");
+        CHECK(db(mag(hp, 8800), mag(b75, 8800)) > 3 && db(mag(hp, 220), mag(lp, 220)) < -20, "100 %%: high-pass");
+        CHECK(db(mag(bp, 220), mag(lp, 220)) < -20 && db(mag(bp, 880), mag(lp, 880)) > -12 && db(mag(bp, 8800), mag(hp, 8800)) < -20,
+              "50 %%: a band around the cutoff (220 %.1f, 880 %.1f, 8.8k %.1f dB)", db(mag(bp, 220), mag(lp, 220)), db(mag(bp, 880), mag(lp, 880)), db(mag(bp, 8800), mag(hp, 8800)));
+        // a slow sweep through the whole range (and the middle) never clicks: compare the sharpest sample step
+        P p; p.set(P::kPort, 0.0f); p.prepare(44100.0, 512);
+        for (int r : { P::kDrvRet, P::kChRet, P::kDlRet, P::kRvRet }) p.set(r, 0.0f);
+        p.set(W, 0); p.set(C, c1k); p.set(P::kBusVoice0 + kIdxSustain, 100.0f); p.set(P::kBusVoice0 + kIdxEnvAmt, 0.0f); p.set(P::kBusVoice0 + kIdxRes, 60.0f);
+        std::vector<std::vector<float>> buf(24, std::vector<float>(64)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+        p.voiceOn(0, 69, 100);
+        float worst = 0, prev = 0; double peak = 0;
+        for (int blk = 0; blk < 44100 / 64; ++blk)
+        {
+            p.set(M, 100.0f * blk / (44100 / 64));
+            mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 64; c.sampleRate = 44100.0;
+            p.renderVoice(c);
+            for (int i = 0; i < 64; ++i) { if (blk > 20) worst = std::max(worst, std::fabs(buf[0][i] - prev)); prev = buf[0][i]; peak = std::max(peak, (double)std::fabs(buf[0][i])); }
+        }
+        // a 440 Hz sine of amplitude A moves at most 2*pi*440/44100*A per sample; allow 3x for the filters' ringing
+        CHECK(worst < 3.0 * 2 * M_PI * 440 / 44100 * peak, "sweep: sharpest step %.4f vs peak %.3f", worst, peak);
+    }
     std::printf(fails ? "phase_test FAILED (%d failures)\n" : "phase_test OK (0 failures)\n", fails);
     return fails ? 1 : 0;
 }

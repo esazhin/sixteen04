@@ -22,19 +22,19 @@ static void tapOut(P& p, int k) { p.set(P::kJackTap, (float)(k + 1)); }
 static void tapIn(P& p, int k) { p.set(P::kJackTap, (float)(kJacks + k + 1)); }
 
 // render bus 1 for `blocks` x 512 frames; returns rms of the left output and its zero-crossing count
-static double g_mean = 0;
+static double g_mean = 0, g_pos = 0;
 static void render(P& p, int blocks, double& rms, int& zc)
 {
     double sum = 0;
     std::vector<std::vector<float>> buf(24, std::vector<float>(512)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
-    double s = 0; zc = 0; float last = 0; long cnt = 0;
+    double s = 0; zc = 0; float last = 0; long cnt = 0, pos = 0;
     for (int b = 0; b < blocks; ++b)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
         p.renderVoice(c);
-        for (int i = 0; i < 512; ++i) { const float x = buf[0][i]; s += x * x; sum += x; ++cnt; if ((x >= 0) != (last >= 0)) ++zc; last = x; }
+        for (int i = 0; i < 512; ++i) { const float x = buf[0][i]; s += x * x; sum += x; ++cnt; if (x > 0) ++pos; if ((x >= 0) != (last >= 0)) ++zc; last = x; }
     }
-    rms = std::sqrt(s / (double)cnt); g_mean = sum / (double)cnt;
+    rms = std::sqrt(s / (double)cnt); g_mean = sum / (double)cnt; g_pos = (double)pos / (double)cnt;
 }
 static void quietSine(P& p)
 {
@@ -178,12 +178,12 @@ int main()
         CHECK(std::fabs(mean(1, 0.5f)) < 0.02 && std::fabs(mean(1, 0.1f)) < 0.02, "triangle skew keeps no DC");
         o.set(0, 1.0f); float mx = 0; for (int i = 0; i < 4410; ++i) mx = std::max(mx, std::fabs(o.process()));
         CHECK(mx <= 1.0001f, "folded sine stays within -1..1");
-        P a; quietSine(a); a.set(P::kBusVoice0 + kIdxWave, 3.0f); a.voiceOn(0, 45, 100); double ra; int za; render(a, 40, ra, za); const double ma = g_mean;
+        P a; quietSine(a); a.set(P::kBusVoice0 + kIdxWave, 3.0f); a.voiceOn(0, 45, 100); double ra; int za; render(a, 40, ra, za); const double ma = g_pos;
         P b; quietSine(b); b.set(P::kBusVoice0 + kIdxWave, 3.0f); b.set(P::kShape0, 10.0f); b.voiceOn(0, 45, 100); double rb; int zb; render(b, 40, rb, zb);
-        CHECK(std::fabs(g_mean - ma) > 0.01, "SHAPE knob changes a square's width (mean %.4f vs %.4f)", g_mean, ma);
+        CHECK(std::fabs(g_pos - ma) > 0.1, "SHAPE knob changes a square's width (time above zero %.3f vs %.3f)", g_pos, ma);
         P c; quietSine(c); c.set(P::kBusVoice0 + kIdxWave, 3.0f); c.set(P::kLfo0 + kLfoRate, 3.0f); tapOut(c, 2); tapIn(c, 2); c.set(P::kDepth0 + 2, 40.0f); c.voiceOn(0, 45, 100);
         double rc; int zc; render(c, 40, rc, zc);
-        CHECK(std::fabs(g_mean - ma) > 0.002 || zc != za, "LFO 1 -> SHAPE 1 (cable) moves it at depth 40 %% (mean %.4f vs %.4f)", g_mean, ma);
+        CHECK(std::fabs(g_pos - ma) > 0.01 || zc != za, "LFO 1 -> SHAPE 1 (cable) moves it at depth 40 %% (time above zero %.3f vs %.3f)", g_pos, ma);
     }
     {   // GATE / NOTE sources, and the PATCHBAY MADNESS preset
         P p; quietSine(p); p.voiceOn(2, 64, 100); p.voiceOwner_[2] = 5; double r; int z; render(p, 2, r, z);
