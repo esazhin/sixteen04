@@ -717,6 +717,47 @@ public:
             w[kDlTime] = 2; w[kDlFb] = 42; w[kDlRet] = 45; w[kRvSize] = 85; w[kRvDamp] = 45; w[kRvRet] = 42; w[kChRet] = 35;
             w[kVolume] *= 0.8f;
             addProgram("Dream Wings", w);
+#ifdef SIXTEEN04_DESKTOP
+            // ---- desktop only: the Surge filter models (FILTER MODEL: 0 CLEAN, 1 OB 12, 2 OB 24, 3 LADDER, 4 DIODE,
+            //      5 K35, 6 WARM, 7 SURGE). Same notes, analogue voicing.
+            {
+                std::vector<float> a = w;                                    // Dream Wings, analogue
+                const int fm[8] = { 1, 4, 3, 0, 2, 0, 0, 0 };                // lead OB 12, arpeggio DIODE, sub LADDER, pad OB 24
+                for (int b = 0; b < kBuses; ++b) a[kFModel0 + b] = (float)fm[b];
+                addProgram("Dream Wings Analog", a);
+                std::vector<float> m2 = k;                                   // Mountain King, analogue
+                const int fk[8] = { 1, 0, 3, 0, 2, 5, 0, 0 };                // theme OB 12, bass LADDER, pad OB 24, sparkle K35
+                for (int b = 0; b < kBuses; ++b) m2[kFModel0 + b] = (float)fk[b];
+                addProgram("Mountain King Analog", m2);
+            }
+            {   // ACID WINGS (original, 2026-12-06): a 303-style line for the DIODE ladder. A minor, 1/16, one page;
+                // accents open the filter (ACCENT 80 %), LFO 1 breathes the resonance over 2 bars. Around 124-130 BPM.
+                std::vector<float> c = defaults();
+                c[kFollow] = 0; c[kQuant] = 2; c[kDiv] = 5; c[kGate] = 55;
+                for (int pg = 0; pg < kPages; ++pg) c[kPageBase0 + pg] = (float)(33 - kPageBaseLo);   // A1
+                //                  A   A   A'  -   C   A   C'  A   G   A   E'  -   D   A   A'  G      (-1 = rest)
+                const int acid[16] = { 0,  0, 12, -1,  3,  0, 15,  0, 10,  0, 19, -1,  5,  0, 12, 10 };
+                const bool acc[16] = { 1,  0,  0,  0,  0,  0,  1,  0,  0,  0,  1,  0,  0,  0,  1,  0 };
+                for (int g = 0; g < 16; ++g)
+                {
+                    c[kBus0 + g] = 2;
+                    if (acid[g] < 0) { rest(c, g); continue; }
+                    c[kPitch0 + g] = (float)acid[g] / 24.0f; c[kPlay0 + g] = acc[g] ? 1.0f : 2.0f;
+                }
+                voice(c, 0, kIdxWave, 2); voice(c, 0, kIdxAttack, 1); voice(c, 0, kIdxDecay, 180); voice(c, 0, kIdxSustain, 0); voice(c, 0, kIdxRelease, 60);
+                voice(c, 0, kIdxCutoff, 35); voice(c, 0, kIdxRes, 80); voice(c, 0, kIdxEnvAmt, 65); voice(c, 0, kIdxAccent, 80); voice(c, 0, kIdxLevel, 75);
+                voice(c, 0, kIdxDrive, 30); voice(c, 0, kIdxKeyTrk, 30);
+                c[kFModel0 + 0] = 4;                                         // DIODE
+                sends(c, 0, 0, 0, 25, 15);
+                c[kInRole0 + 44] = (float)(kDReso + 0);                      // IN 45: RESO 1
+                c[kLfo0 + 0 * kLP + kLfoShape] = 0; c[kLfo0 + 0 * kLP + kLfoSync] = 2;   // LFO 1: sine over 2 bars
+                c[kCable0 + 44] = 2.0f; c[kCableCol0 + 44] = 5.0f; c[kDepth0 + 44] = 18.0f;   // LFO 1 (OUT 3) -> RESO 1
+                c[kDlTime] = 2; c[kDlFb] = 35; c[kDlRet] = 40; c[kRvSize] = 45; c[kRvRet] = 30;
+                c[kBusVoice0 + kIdxRes] = 58.0f; c[kBusVoice0 + kIdxLevel] = 100.0f;   // (new units) a singing diode; one voice: full level
+                c[kVolume] = 0.85f;                                          // (0..1)
+                addProgram("Acid Wings", c);
+            }
+#endif
         }
     }
 

@@ -11,6 +11,8 @@
 //   audio        12 stereo outputs: 1 = main mix (or bus 1 in SEPARATE), 2-8 = buses 2-8, 9-12 = sends 1-4.
 //   state        the MPC's own chunk format, so a project saves everything (patterns, patch, voices).
 #include <clap/clap.h>
+#include <clap/ext/remote-controls.h>
+#include <map>
 
 #include <atomic>
 #include <cstdio>
@@ -81,6 +83,8 @@ struct Plug
     std::vector<mpc::MidiEvent> midi;
     struct NoteOut { bool on; int ch, note, vel; };
     std::vector<NoteOut> notesOut;
+    struct Page { std::string section, name; clap_id ids[CLAP_REMOTE_CONTROLS_COUNT]; };
+    std::vector<Page> pages;                     // Bitwig's device panel / controller pages (remote controls)
     std::atomic<int> pendingProgram{ -1 };
     std::atomic<bool> pendingRescan{ false };
     int program = 0;
@@ -154,6 +158,32 @@ bool pInit(const clap_plugin_t* p)
     s->nParams = s->eng->numParams();
     for (int i = 0; i < s->nParams; ++i) if (s->eng->param(i).automatable) s->exposed.push_back(i);
     s->exposed.push_back(s->nParams);
+    {   // remote-control pages: 8 knobs each, by parameter name (a missing name leaves the knob empty)
+        std::map<std::string, int> byName;
+        for (int i = 0; i < s->nParams; ++i) if (s->eng->param(i).automatable) byName[s->eng->param(i).name] = i;
+        byName["Preset"] = s->nParams;
+        auto page = [&](const std::string& sec, const std::string& nm, std::vector<std::string> names) {
+            Plug::Page pg; pg.section = sec; pg.name = nm;
+            for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
+            { auto it = k < (int)names.size() ? byName.find(names[(size_t)k]) : byName.end(); pg.ids[k] = it == byName.end() ? CLAP_INVALID_ID : (clap_id)it->second; }
+            s->pages.push_back(pg); };
+        page("Sequencer", "Play", { "Preset", "Step Length", "Gate", "Quantize Pitch", "Follow", "Humanize", "Velocity", "Volume" });
+        page("Sequencer", "Pages", { "Page 1 In Use", "Page 2 In Use", "Page 3 In Use", "Page 4 In Use", "Page 1 Base", "Page 2 Base", "Page 3 Base", "Page 4 Base" });
+        for (int q = 0; q < 8; ++q)
+        {
+            std::vector<std::string> n; for (int k = 1; k <= 8; ++k) n.push_back("Step " + std::to_string(8 * q + k));
+            page("Steps", "Steps " + std::to_string(8 * q + 1) + "-" + std::to_string(8 * q + 8), n);
+        }
+        for (int b = 1; b <= 8; ++b)
+        {
+            const std::string B = "B" + std::to_string(b) + " ", sec = "Bus " + std::to_string(b);
+            page(sec, B + "Sound", { B + "Wave", B + "Cutoff", B + "Resonance", B + "Env Amt", B + "Attack", B + "Decay", B + "Sustain", B + "Release" });
+            page(sec, B + "Filter", { B + "Filter Model", B + "Filter", B + "Drive", B + "Accent", B + "Key Trk", B + "Shape", B + "Glide", B + "Level" });
+            page(sec, B + "Stack / LFO", { B + "Voices", B + "Detune", B + "Interval", B + "Blend Wave", B + "Blend", B + "Spread", B + "LFO Rate", B + "LFO Shape" });
+        }
+        page("Effects", "FX", { "Drive", "Chorus Depth", "Delay Time", "Delay Feedback", "Reverb Size", "Reverb Damp", "Delay Return", "Reverb Return" });
+        page("Effects", "FX 2", { "Drive Return", "Drive Tone", "Chorus Rate", "Chorus Return", "Delay Tone", "Reverb Pre-Delay", "Drive Low Cut", "FX Mode" });
+    }
     s->hostParams = static_cast<const clap_host_params_t*>(s->host->get_extension(s->host, CLAP_EXT_PARAMS));
     s->midi.reserve(1024); s->notesOut.reserve(512);
     s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel }); };
@@ -381,8 +411,25 @@ bool npGet(const clap_plugin_t*, uint32_t index, bool isInput, clap_note_port_in
 }
 const clap_plugin_note_ports_t kNotePorts = { npCount, npGet };
 
+uint32_t rcCount(const clap_plugin_t* p) { return (uint32_t)Plug::of(p)->pages.size(); }
+bool rcGet(const clap_plugin_t* p, uint32_t i, clap_remote_controls_page_t* page)
+{
+    Plug* s = Plug::of(p);
+    if (i >= s->pages.size()) return false;
+    std::memset(page, 0, sizeof *page);
+    const auto& pg = s->pages[i];
+    std::snprintf(page->section_name, sizeof page->section_name, "%s", pg.section.c_str());
+    std::snprintf(page->page_name, sizeof page->page_name, "%s", pg.name.c_str());
+    page->page_id = i;
+    for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k) page->param_ids[k] = pg.ids[k];
+    page->is_for_preset = false;
+    return true;
+}
+const clap_plugin_remote_controls_t kRemote = { rcCount, rcGet };
+
 const void* pExt(const clap_plugin_t*, const char* id)
 {
+    if (!std::strcmp(id, CLAP_EXT_REMOTE_CONTROLS)) return &kRemote;
     if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &kParams;
     if (!std::strcmp(id, CLAP_EXT_STATE)) return &kState;
     if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &kAudioPorts;

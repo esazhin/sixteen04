@@ -4,6 +4,7 @@
 //   clap_host <plugin.clap> <preset> <out.wav> [seconds=20] [bpm=138] [param-name=value ...]
 //   param value: a number (plain for switches / choices, the shown value for others via text_to_value) or a choice name
 #include <clap/clap.h>
+#include <clap/ext/remote-controls.h>
 #include <dlfcn.h>
 #include <cmath>
 #include <cstdio>
@@ -58,6 +59,12 @@ int main(int argc, char** argv)
         params->get_info(p, i, &infos[i]);
         if (!(infos[i].flags & CLAP_PARAM_IS_HIDDEN)) ++visible;
         if (!std::strcmp(infos[i].name, "Preset")) presetId = infos[i].id;
+    }
+    if (auto* rc = static_cast<const clap_plugin_remote_controls_t*>(p->get_extension(p, CLAP_EXT_REMOTE_CONTROLS)))
+    {
+        int empty = 0; const uint32_t n = rc->count(p);
+        for (uint32_t i = 0; i < n; ++i) { clap_remote_controls_page_t pg; rc->get(p, i, &pg); for (auto id : pg.param_ids) if (id == CLAP_INVALID_ID) { ++empty; if (std::getenv("RC")) std::printf("  empty knob on page %s\n", pg.page_name); } }
+        std::printf("remote-control pages: %u (%d empty knobs)\n", n, empty);
     }
     std::printf("params: %u (%d visible), audio outs: %u, note ports in %u / out %u\n", np, visible, nOut, nports->count(p, true), nports->count(p, false));
     // the preset, by name
