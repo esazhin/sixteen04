@@ -14,6 +14,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "sdk", "tools"))
 from gen_ui import Obj, dump_json   # ordered JSON writer that keeps the overlay's duplicate "version" keys
 OUT = os.path.join(HERE, "..", "plugins", "Sixteen04", "skins")
+# --desktop: the desktop (CLAP) build's variant - the same skin plus its extra controls (FILTER MODEL per bus).
+# Only the files that differ are kept, in desktop/skin_desktop/ (laid over the MPC skin by desktop/tools/pack_skin.py).
+DESKTOP = "--desktop" in sys.argv
+DESKTOP_OUT = os.path.join(HERE, "..", "desktop", "skin_desktop")
+DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
+P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
+FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
+FMODEL_LABELS = ["CLEAN (MPC)", "OB-X 12 dB", "OB-X 24 dB", "LADDER", "DIODE (303)", "K35 (MS-20)", "WARM", "SURGE CLASSIC"]
+FMODEL_Y = 522                    # VOICE right column, under the LFO
 
 # ---- parameter indices (src/Sixteen04.cpp) ---------------------------------
 (P_VOLUME, P_LAYER, P_ORDER, P_STEPBTN, P_RESETBTN, P_VOICE, P_PORT, P_BASE, P_QUANT, P_DIV, P_GATE, P_FOLLOW,
@@ -331,6 +340,8 @@ VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbBase": ("base_strip.pn
                "vbVoices": ("voices_strip.png", 8, 108, 36), "vbInterval": ("interval_strip.png", 13, 108, 36),
                "vbBlendWave": ("blendwave_strip.png", 6, 108, 36), "vbLfoShape": ("lfoshape_strip.png", 6, 108, 36),
                "vbLfoSync": ("lfosync_strip.png", 11, 108, 36)}
+if DESKTOP:
+    VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 224, 36)
 
 def value_box(img, frames, w, h):
     """A value box: shows the value (film strip), tap / Enter opens the MPC's KNOB pop-up (works for plugins; the
@@ -682,6 +693,8 @@ def voice_tab(local_defs, bus):
     kids.append(entry("shape readout", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                  "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHAPE0 + bus}"}, (PX + 166, 50, 70, 36)))
     vbox(kids, "lfo shape", "vbLfoShape", plfo(bus, 0), (PX, LFO_ROWS[0] + 16, 108, 36))
+    if DESKTOP:                                           # the Surge filter models (desktop): tap = the list, wheel = step
+        vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 224, 36))
     vbox(kids, "lfo sync", "vbLfoSync", plfo(bus, 1), (PX + 116, LFO_ROWS[0] + 16, 108, 36))
     kids.append(entry("lfo rate", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX, LFO_ROWS[1] + 16, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {plfo(bus, 2)}"}]))
@@ -937,6 +950,7 @@ def replacement_strings():
     for g in range(TOTAL):
         rs += [(P_BUS + g, ["Stage Bus", "Bus 2", "Bus 1"]), (P_PLAY + g, ["Tie", "Accent", "Play"]),
                (P_CTL + g, ["Reset", "Skip", "Rest"]), (P_CTLON + g, onoff)]
+    if DESKTOP: rs += [(P_FMODEL0 + b, FMODELS) for b in range(8)]
     out = [{"key": f"Parameter {p}", "value": v} for p, v in rs]
     for g in range(TOTAL):   # distinct fader stops: 25 for 2 OCT (the plain handle), 13 for 1 OCT (its own handle)
         out.append({"key": fader_handle(g, 2), "value": ["+%d" % k for k in range(25)]})
@@ -944,6 +958,9 @@ def replacement_strings():
     return out
 
 def main():
+    global OUT
+    if DESKTOP:                                           # build everything in a scratch folder, keep what differs
+        import tempfile; OUT = tempfile.mkdtemp(prefix="skin04_desktop_")
     os.makedirs(OUT, exist_ok=True)
     o = lambda n: os.path.join(OUT, n)
     for pg in range(PAGES):
@@ -968,8 +985,9 @@ def main():
         d_.text((PX, 334), "LFO", font=font(11), fill=WHITE)
         for (x, y, t) in ((PX, LFO_ROWS[0], "SHAPE"), (PX + 116, LFO_ROWS[0], "SYNC"), (PX, LFO_ROWS[1], "RATE (FREE)"), (PX + 116, LFO_ROWS[1], "ON EACH NOTE")):
             d_.text((x, y), t, font=font(10), fill=ORANGE)
+        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
         for j, t in enumerate((f"LFO {b+1} feeds SHAPE {b+1} (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
-            d_.text((PX, 506 + 16 * j), t, font=font(10, bold=False), fill=GREY)
+            d_.text((PX, (568 if DESKTOP else 506) + (13 if DESKTOP else 16) * j), t, font=font(10, bold=False), fill=GREY)
         img_.save(o(f"bg_voice{b+1}.png"))
     make_fader_background(o("bg_fx.png"), "FX  -  SEND EFFECTS (all buses)", FX_LAYOUT, "")
     ImageDraw.Draw(img_ := Image.open(o("bg_fx.png"))).text((612, 61), "SENDS GO TO", font=font(10), fill=ORANGE); img_.save(o("bg_fx.png"))
@@ -1090,6 +1108,7 @@ def main():
     value_strip(o("blendwave_strip.png"), ["SINE", "TRI", "SAW", "SQUARE", "PULSE", "NOISE"], 108, 36, 15)
     value_strip(o("lfoshape_strip.png"), LFO_SHAPES, 108, 36, 15)
     value_strip(o("lfosync_strip.png"), LFO_SYNCS, 108, 36, 15)
+    if DESKTOP: value_strip(o("fmodel_strip.png"), FMODEL_LABELS, 224, 36, 16)
     make_button(o("tg_retrig_on.png"), 108, 36, "RETRIG", True, fs=13); make_button(o("tg_retrig_off.png"), 108, 36, "FREE RUN", False, fs=13)
     for pg in range(PAGES):
         im = Image.new("RGBA", (220, 14), (0, 0, 0, 0)); ImageDraw.Draw(im).text((0, 0), f"PAGE {pg+1}", font=font(10), fill=ORANGE + (255,))
@@ -1170,6 +1189,12 @@ def main():
         f.write(dump_json(tui) + "\n")
     with open(o("Q-Links.json"), "w") as f:
         json.dump(qlinks(), f, indent=1)
+    if DESKTOP:
+        import shutil
+        os.makedirs(DESKTOP_OUT, exist_ok=True)
+        for n in DESKTOP_FILES: shutil.copy(o(n), os.path.join(DESKTOP_OUT, n))
+        shutil.rmtree(OUT)
+        print("wrote", DESKTOP_OUT); return
     print("wrote", OUT)
 
 if __name__ == "__main__":

@@ -94,7 +94,11 @@ struct Plug
     struct OutEv { int type; int id; double v; };
     std::mutex outMx;
     std::vector<OutEv> outQ;
-    std::unique_ptr<sixteen04ui::X11Window> gui;
+    std::unique_ptr<s04tui::X11Window> gui;
+    std::atomic<int> uiTab{ 0 };                 // the editor's tab (its Q-Links lead the remote-control pages)
+    std::atomic<bool> pendingRemote{ false };
+    const clap_host_remote_controls_t* hostRemote = nullptr;
+    static constexpr int kQPages = 2;           // "Q-LINKS" pages: the open tab's 16 Q-Links, as on the MPC
     void queue(int type, int id, double v)
     {
         { std::lock_guard<std::mutex> l(outMx); if (outQ.size() < 4096) outQ.push_back({ type, id, v }); }
@@ -123,13 +127,18 @@ struct Plug
         }
         outQ.clear();
     }
-    sixteen04ui::EditorHost editorHost()
+    s04tui::EditorHost editorHost()
     {
-        sixteen04ui::EditorHost h; h.eng = eng.get();
-        h.set = [this](int id, double v) {
+        s04tui::EditorHost h; h.eng = eng.get();
+        h.setNorm = [this](int id, float v) {          // as the MPC's host does: normalised 0..1
             if (id < 0 || id >= nParams) return;
-            if (isFloat(id)) eng->setNormalised(id, (float)v); else eng->set(id, (float)v);
+            eng->setNormalised(id, v);
             if (isExposed(id)) queue(0, id, toHost(id));
+        };
+        h.tabChanged = [this](int fn, int sub) {
+            auto& t = s04tui::Skin::get().tabs;
+            for (size_t i = 0; i < t.size(); ++i) if (t[i].fn == fn && t[i].sub == sub) uiTab.store((int)i);
+            pendingRemote.store(true); if (host) host->request_callback(host);
         };
         h.setProgram = [this](int prog) { pendingProgram.store(prog); program.store(prog); if (host) host->request_callback(host); };
         h.program = [this] { return program.load(); };
@@ -233,6 +242,7 @@ bool pInit(const clap_plugin_t* p)
         page("Effects", "FX 2", { "Drive Return", "Drive Tone", "Chorus Rate", "Chorus Return", "Delay Tone", "Reverb Pre-Delay", "Drive Low Cut", "FX Mode" });
     }
     s->hostParams = static_cast<const clap_host_params_t*>(s->host->get_extension(s->host, CLAP_EXT_PARAMS));
+    s->hostRemote = static_cast<const clap_host_remote_controls_t*>(s->host->get_extension(s->host, CLAP_EXT_REMOTE_CONTROLS));
     s->midi.reserve(1024); s->notesOut.reserve(512);
     s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel }); };
     return true;
@@ -461,12 +471,28 @@ bool npGet(const clap_plugin_t*, uint32_t index, bool isInput, clap_note_port_in
 }
 const clap_plugin_note_ports_t kNotePorts = { npCount, npGet };
 
-uint32_t rcCount(const clap_plugin_t* p) { return (uint32_t)Plug::of(p)->pages.size(); }
+uint32_t rcCount(const clap_plugin_t* p) { return (uint32_t)Plug::of(p)->pages.size() + Plug::kQPages; }
 bool rcGet(const clap_plugin_t* p, uint32_t i, clap_remote_controls_page_t* page)
 {
     Plug* s = Plug::of(p);
-    if (i >= s->pages.size()) return false;
     std::memset(page, 0, sizeof *page);
+    if (i < (uint32_t)Plug::kQPages)
+    {   // the open tab's Q-Links, top row first (13-16, 9-12 | 5-8, 1-4), like the MPC's 4 x 4 knobs
+        auto& tabs = s04tui::Skin::get().tabs;
+        const int ti = std::clamp(s->uiTab.load(), 0, std::max(0, (int)tabs.size() - 1));
+        std::snprintf(page->section_name, sizeof page->section_name, "Q-Links");
+        std::snprintf(page->page_name, sizeof page->page_name, "%s %s", tabs.empty() ? "" : tabs[(size_t)ti].name.c_str(), i == 0 ? "top" : "bottom");
+        page->page_id = 1000 + i;
+        static const int order[2][8] = { { 13, 14, 15, 16, 9, 10, 11, 12 }, { 5, 6, 7, 8, 1, 2, 3, 4 } };
+        for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
+        {
+            const int prm = tabs.empty() ? -1 : tabs[(size_t)ti].qlinks[(size_t)order[i][k]];
+            page->param_ids[k] = s->isExposed(prm) && prm != s->nParams ? (clap_id)prm : CLAP_INVALID_ID;
+        }
+        return true;
+    }
+    i -= Plug::kQPages;
+    if (i >= s->pages.size()) return false;
     const auto& pg = s->pages[i];
     std::snprintf(page->section_name, sizeof page->section_name, "%s", pg.section.c_str());
     std::snprintf(page->page_name, sizeof page->page_name, "%s", pg.name.c_str());
@@ -484,16 +510,38 @@ bool guiCreate(const clap_plugin_t* p, const char* api, bool floating)
 {
     if (!guiApi(p, api, floating)) return false;
     Plug* s = Plug::of(p);
-    s->gui = std::make_unique<sixteen04ui::X11Window>(s->editorHost());
+    s->gui = std::make_unique<s04tui::X11Window>(s->editorHost());
     return true;
 }
 void guiDestroy(const clap_plugin_t* p) { Plug::of(p)->gui.reset(); }
 bool guiScale(const clap_plugin_t*, double) { return false; }
-bool guiSize(const clap_plugin_t*, uint32_t* w, uint32_t* h) { *w = sixteen04ui::Editor::W; *h = sixteen04ui::Editor::H; return true; }
-bool guiCanResize(const clap_plugin_t*) { return false; }
-bool guiHints(const clap_plugin_t*, clap_gui_resize_hints_t*) { return false; }
-bool guiAdjust(const clap_plugin_t*, uint32_t* w, uint32_t* h) { *w = sixteen04ui::Editor::W; *h = sixteen04ui::Editor::H; return true; }
-bool guiSetSize(const clap_plugin_t*, uint32_t w, uint32_t h) { return w == (uint32_t)sixteen04ui::Editor::W && h == (uint32_t)sixteen04ui::Editor::H; }
+// the MPC's 1280 x 800 screen, at any size with that aspect (shrinks for small displays)
+bool guiSize(const clap_plugin_t* p, uint32_t* w, uint32_t* h)
+{
+    Plug* s = Plug::of(p);
+    *w = s->gui ? (uint32_t)s->gui->width() : (uint32_t)s04tui::Ui::W; *h = s->gui ? (uint32_t)s->gui->height() : (uint32_t)s04tui::Ui::H;
+    return true;
+}
+bool guiCanResize(const clap_plugin_t*) { return true; }
+bool guiHints(const clap_plugin_t*, clap_gui_resize_hints_t* r)
+{
+    r->can_resize_horizontally = r->can_resize_vertically = true; r->preserve_aspect_ratio = true;
+    r->aspect_ratio_width = s04tui::Ui::W; r->aspect_ratio_height = s04tui::Ui::H;
+    return true;
+}
+bool guiAdjust(const clap_plugin_t*, uint32_t* w, uint32_t* h)
+{
+    const double k = std::clamp(std::min(*w / (double)s04tui::Ui::W, *h / (double)s04tui::Ui::H), 0.5, 2.0);
+    *w = (uint32_t)std::lround(s04tui::Ui::W * k); *h = (uint32_t)std::lround(s04tui::Ui::H * k);
+    return true;
+}
+bool guiSetSize(const clap_plugin_t* p, uint32_t w, uint32_t h)
+{
+    Plug* s = Plug::of(p);
+    if (!s->gui || w < 320 || h < 200) return false;
+    s->gui->setSize((int)w, (int)h);
+    return true;
+}
 bool guiParent(const clap_plugin_t* p, const clap_window_t* win)
 {
     Plug* s = Plug::of(p);
@@ -521,6 +569,11 @@ void pMain(const clap_plugin_t* p)
     Plug* s = Plug::of(p);
     const int prog = s->pendingProgram.exchange(-1);
     if (prog >= 0) s->applyProgram(prog);
+    if (s->pendingRemote.exchange(false) && s->hostRemote)
+    {   // the editor moved to another tab: its Q-Links become the first remote-control page
+        s->hostRemote->changed(s->host);
+        if (s->hostRemote->suggest_page) s->hostRemote->suggest_page(s->host, 1000);
+    }
 }
 
 // ---- factory / entry ----------------------------------------------------------------------------------------------

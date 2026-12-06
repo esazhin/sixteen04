@@ -26,19 +26,27 @@ Locations → Plug-ins*, make sure `~/.clap` is scanned, then **Sixteen04** show
 | **Notes out** | The sequence (OUTPUT on): route it to any other instrument in the DAW. |
 | **State** | Saved with the project: patterns, voices, the whole patchbay. |
 
-### The editor window
+### The editor window: the MPC version's own screen
 
-A first desktop editor (cairo on X11, 1280×935): **all four pages at once**, each step's fader with its note and
-its BUS / PLAY / CONTROL cells under it, live playheads, the play settings across the top (preset, STEP, GATE,
-QUANT, FOLLOW, ORDER, HUMANIZE, VOLUME) and the eight voices along the bottom (wave, FILTER MODEL, cutoff, reso,
-env, decay, release, mode, level). Drag faders and sliders; click a cell to step through its choices (right-click
-steps back); the mouse wheel nudges (a semitone on quantized faders); right-click a slider for its default. Edits
-reach the DAW as normal parameter changes, so they can be recorded as automation and undone.
-Not in the editor yet: the patchbay (it plays, and is saved, but is edited through presets for now), the stacks,
-LFOs and envelopes beyond decay/release (all of them are in the DAW's parameter list and the remote-control pages).
+The editor **is the MPC skin**: `skin/tui.h` interprets the same `TUI.json`, `Q-Links.json` and PNGs the MPC loads
+(the MPC's "scripted UI" format, see `sdk/docs/ui-reference.md`), so every page looks and works as on the MPC:
+SEQ 1-4, VOICE 1-8, FX, PATCH and SET, with the same faders, switches, value boxes, conditional controls and
+pop-ups. Around it, the MPC's screen chrome, 1280 x 800:
 
-The DAW's own parameter list and **36 remote-control pages** (Bitwig's device panel and controllers: Play, Pages,
-Steps 1–64, each bus's Sound / Filter / Stack-LFO, FX) cover every automatable parameter.
+* **Header**: the preset (arrows, or tap the name for the list; the wheel steps through them).
+* **Function keys** along the bottom: SEQ / VOICE / FX / SET. Press a key again for its next page (SEQ 1 > 2 > 3 > 4,
+  VOICE 1 > ... > 8, FX > PATCH), exactly like the MPC's buttons under the screen. F1-F4 on the keyboard do the same.
+* **Touch = mouse**: drag faders and switches, tap buttons and value boxes. Double-click (or right-click) = the
+  MPC's double tap (the big knob pop-up). Touching a control frames its **Q-Link group**, as on the MPC.
+* **Data wheel = mouse wheel**, on the control under the pointer (shift = fine). Escape closes a pop-up.
+* **Q-Links = the DAW's knobs**: the first two remote-control pages ("Q-Links ... top / bottom") follow the page
+  that is open, with its 16 Q-Link assignments, so a controller's knobs act like the MPC's.
+* The window can be resized (it keeps the MPC's 16:10 shape).
+
+Desktop additions live in a skin variant (`tools/make_skin04.py --desktop` -> `desktop/skin_desktop/`, laid over the
+MPC skin when packing; the MPC skin itself is unchanged): each VOICE page has a **FILTER MODEL** box under the LFO.
+The skin and the fonts (Fira Sans, SIL OFL - the MPC's Titillium Web is not installed here) are linked into the
+plugin, so `Sixteen04.clap` is one self-contained file.
 
 ### Portability
 
@@ -54,7 +62,8 @@ desktop/build/clap_host desktop/build/Sixteen04.clap "Dream Wings" out.wav 30 13
 ```
 
 `tools/gui_test.cpp` opens the editor in a real X11 window through the CLAP gui extension, plays 3 s, clicks a
-cell and saves a screenshot; `tools/editor_png.cpp` renders the editor straight to a PNG (no window).
+control and saves a screenshot; `tools/skin_png.cpp` renders the editor to PNGs with no window, following a small
+script of key presses, clicks, drags and wheel turns (`sh desktop/build.sh tools` builds all three).
 
 `clap_host` loads the plugin, picks a preset, sets any parameters by name, plays the transport and writes a WAV
 (plus a state round-trip check). `tools/calibrate.py` re-measures the filter models' level trims;
@@ -63,6 +72,7 @@ Checked with **clap-validator** (free-audio): 35 passed, 0 failed, 9 skipped (ex
 
 ## How it's put together
 
+* `skin/tui.h` (+ `skin/json.h`) is the MPC scripted-UI interpreter; `gui_x11.h` hosts it in an X11 window.
 * `clap_entry.cpp` wraps the MPC SDK's `mpc::Plugin` interface in CLAP. The engine is the MPC's
   `plugins/Sixteen04/src/Sixteen04.cpp`, compiled with `SIXTEEN04_DESKTOP`.
 * `hq_dsp.h` puts the sst libraries behind the same small interfaces the MPC build uses (`Filter`, `Reverb`,
@@ -76,6 +86,7 @@ The sst libraries (sst-filters, sst-effects, sst-basic-blocks, sst-waveshapers) 
 build of Sixteen04 is GPL-3.0 as a whole. CLAP is MIT; the MPC SDK is MIT (inMusic). Credits:
 
 * [CLAP](https://github.com/free-audio/clap) — free-audio, MIT
+* [Fira Sans](https://github.com/mozilla/Fira) — Mozilla / Carrois, SIL Open Font License 1.1 (`fonts/OFL.txt`)
 * [sst-filters](https://github.com/surge-synthesizer/sst-filters), [sst-effects](https://github.com/surge-synthesizer/sst-effects),
   [sst-basic-blocks](https://github.com/surge-synthesizer/sst-basic-blocks), [sst-waveshapers](https://github.com/surge-synthesizer/sst-waveshapers)
   — the Surge Synth Team, GPL-3.0 (filters ported from OB-Xd, Odin 2 and others; see their repositories)
