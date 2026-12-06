@@ -1303,12 +1303,19 @@ private:
         v.accent = accent;
         // a fresh note (Eugene 2026-12-06: "avoid cancellations"): wave A and wave B of a voice always share a phase
         // (BLEND is a crossfade, never a comb). Without DETUNE every voice starts together - INTERVAL stacks line up
-        // like one instrument; with DETUNE they start spread (no loud burst at the start: they drift anyway).
+        // like one instrument; with DETUNE each voice starts at a random phase, like free-running analog oscillators
+        // (no loud burst at the start: they drift anyway). Not evenly spread (the golden-ratio offsets used before
+        // were close to even, and evenly spaced saws cancel their low harmonics: a hollow start, then a slow swell -
+        // up to -16 dB at the onset and 30 dB of swing with 8 voices; "severe phase issues", 2026-12-06).
         if (!v.env.isActive())
         {
             const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f;
             for (int k = 0; k < kMaxStack; ++k)
-            { const float ph = together ? 0.0f : std::fmod(0.618f * (float)k, 1.0f); v.osc[k].resetPhase(ph); v.oscB[k].resetPhase(ph); }
+            {
+                phRng_ = phRng_ * 1664525u + 1013904223u;                // its own generator: the sequencer's RND stays put
+                const float ph = together ? 0.0f : (float)(phRng_ >> 8) / 16777216.0f;
+                v.osc[k].resetPhase(ph); v.oscB[k].resetPhase(ph);
+            }
         }
         v.env.noteOn(); v.fenv.noteOn();
         if (getBool(kLfo0 + b * kLP + kLfoRetrig)) { lfoPh_[b] = 0.0; lfoSh_[b] = rndBi(); }
@@ -1933,6 +1940,7 @@ private:
     std::string diagXport_ = "-", diagSteps_ = "-";
     bool wasPlaying_ = false, hostWasPlaying_ = false;
     uint32_t rng_ = 0x9E3779B9u;
+    uint32_t phRng_ = 12345u;                              // stack voices' start phases (voiceOn)
 
     Voice voices_[kBuses];
     static constexpr int kChunk = 1024;

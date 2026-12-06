@@ -73,6 +73,16 @@ int main()
         auto x = render({ { W, (float)w }, { S + kStVoices, 2 }, { S + kStInterval, 12 }, { S + kStDetune, 0.0f } }, 22050);
         CHECK(mag(x, 440) > 0.55 * one[w] && mag(x, 220) > 0.55 * one[w], "%s +12: 220 %.3f 440 %.3f (one %.3f)", kWave[w], mag(x, 220), mag(x, 440), one[w]);
     }
+    // DETUNED stacks (2026-12-06, "severe phase issues"): random start phases, not near-even ones - evenly spaced
+    // saws / squares cancel their low harmonics, so the note started hollow (-10 dB, squares -16) and swelled
+    for (int w : { 2, 3 })
+        for (int n : { 3, 4, 8 })
+        {
+            const double r1 = rms(render({ { W, (float)w } }, 8820));
+            auto x = render({ { W, (float)w }, { S + kStVoices, (float)n }, { S + kStDetune, 8.0f }, { S + kStInterval, 0.0f } }, 8820);
+            const double got = rms(x);
+            CHECK(got > 0.6 * r1, "%s x %d voices, DETUNE 8: the start is %.1f dB below one voice (hollow)", kWave[w], n, 20 * std::log10(got / r1));
+        }
     {   // FILTER MODE morph (2026-12-06): LP 0 -> band -> BP 50 -> band -> HP 100, at cutoff 1 kHz, a saw on A3 (220 Hz)
         const int M = P::kBusVoice0 + kIdxMode, C = P::kBusVoice0 + kIdxCutoff;
         const float c1k = cutoffPct(1000.0f);
