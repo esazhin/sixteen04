@@ -27,6 +27,16 @@
 #include "dsp/math.h"
 #include "dsp/noise.h"
 #include "dsp/biquad.h"
+#ifdef SIXTEEN04_DESKTOP
+#include "hq_dsp.h"           // desktop (CLAP) build: Surge's filters and effects (GPL-3.0), see desktop/
+using MainFilter = sixteen04hq::Filter;
+using FxDelay = sixteen04hq::Delay;
+using FxReverb = sixteen04hq::Reverb;
+#else
+using MainFilter = mpc::dsp::SVF;
+using FxDelay = sixteen04::PingPong;
+using FxReverb = sixteen04::Reverb;
+#endif
 
 #include <algorithm>
 #include <functional>
@@ -205,6 +215,10 @@ const float kBusPresets[kBuses][kVP] = {
 class Sixteen04 : public mpc::Plugin
 {
 public:
+#ifdef SIXTEEN04_DESKTOP
+    // the sequence's notes (OUTPUT on) for the CLAP wrapper's note-out port: on/off, channel, note, velocity
+    std::function<void(bool, int, int, int)> noteOut_;
+#endif
     // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
     struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; };
     static const int kSteps = sixteen04::kMaxSteps, kPages = sixteen04::kPages, kStages = sixteen04::kStages;
@@ -267,7 +281,12 @@ public:
         kShowSwitches,                      //   PATCH: the back of the bay - one big N / H / T per column instead of the jacks of the selected jack's role (after the roles: loads stay consistent)
         kPitchShown0,                       // per step, UI: the fader cap you see - on the nearest tick while quantized (Eugene
                                             //   2026-12-06: the touched fader moved freely; the lit cap sat above / below it)
+#ifdef SIXTEEN04_DESKTOP
+        kFModel0 = kPitchShown0 + kSteps,   // desktop only, per bus: FILTER MODEL (CLEAN = the MPC's filter, or a Surge model)
+        kNumParams = kFModel0 + kBuses
+#else
         kNumParams = kPitchShown0 + kSteps
+#endif
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -430,12 +449,17 @@ public:
             quiet(mpc::intParam("selitem", "Jack Item", 0, 15, 0));
             quiet(mpc::boolParam("showswitches", "Show Switches", false));
             for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
+#ifdef SIXTEEN04_DESKTOP
+            for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), sixteen04hq::modelNames(), 0));
+#endif
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
         for (long long& t : sentOffAt_) t = -1;
         drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f);   // until prepare()
-        port_.open("Sixteen04", "Out");
+#ifndef SIXTEEN04_DESKTOP
+        port_.open("Sixteen04", "Out");                     // (desktop: notes go to the host's note output instead)
+#endif
         worker_ = std::thread([this] { workerLoop(); });
     }
 
@@ -1193,7 +1217,11 @@ private:
     }
     void allLinesOff() { for (int l = 0; l < kLines; ++l) lineOff(l); }
     // Every note to the ALSA port goes through here (tests watch it to play the MPC's echo back).
+#ifdef SIXTEEN04_DESKTOP
+    void portNote(bool on, int ch, int note, int vel) { if (noteOut_) noteOut_(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
+#else
     void portNote(bool on, int ch, int note, int vel) { port_.note(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
+#endif
     // How late an echo may arrive: long only while echoes are actually arriving (track input = All).
     long long echoWindow() const
     {
@@ -1216,11 +1244,11 @@ private:
     {
         sixteen04::Env env, fenv;
         mpc::dsp::SVF lowCut, lowCutR;                      // MODE: the band's low edge (before the main filter)
-        sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; mpc::dsp::SVF filt; mpc::dsp::WhiteNoise noise;
+        sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; MainFilter filt; mpc::dsp::WhiteNoise noise;
         float cur = 60.0f, target = 60.0f, vel = 0.8f;
         bool accent = false;
         mpc::dsp::Biquad eqLo, eqHi;
-        mpc::dsp::SVF filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
+        MainFilter filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
     };
     float vset(int b, int k) const { return get(kBusVoice0 + b * kVP + k); }   // bus b's voice setting k (plain)
 
@@ -1362,7 +1390,12 @@ private:
                     const float hi = modeNow > 0.5f ? std::pow(fc, 2.0f - 2.0f * modeNow) * std::pow(20000.0f, 2.0f * modeNow - 1.0f) : fc;
                     const float w = std::min(1.0f, std::max(0.0f, (modeNow - 0.4f) / 0.2f));   // resonance: main -> low cut
                     const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
+#ifdef SIXTEEN04_DESKTOP
+                    v.filt.setModel(getInt(kFModel0 + b)); v.filtR.setModel(getInt(kFModel0 + b));
+                    v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi, res * (1.0f - w)); v.filtR.set(hi, rHi, res * (1.0f - w));
+#else
                     v.lowCut.set(lo, rLo); v.lowCutR.set(lo, rLo); v.filt.set(hi, rHi); v.filtR.set(hi, rHi);
+#endif
                 }
                 float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
                 for (int k = 0; k < nv; ++k)
@@ -1718,7 +1751,11 @@ private:
         int lastQuant = -1, lastBase = -1;
         float seen[kSteps]; clock::time_point since[kSteps];
         for (int i = 0; i < kSteps; ++i) { seen[i] = -1.0f; since[i] = clock::now(); }
+#ifdef SIXTEEN04_DESKTOP
+        const std::string logPath;                          // desktop: no log file next to the plugin
+#else
         const std::string logPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-log.txt";
+#endif
         std::vector<std::string> history;
         unsigned evShown = 0;
         auto lastDiag = clock::now();
@@ -1744,7 +1781,12 @@ private:
                 const float v = get(kPitch0 + i), shownV = semis ? std::round(v * (float)semis) / (float)semis : v;
                 if (std::fabs(get(kPitchShown0 + i) - shownV) > 1e-5f) { set(kPitchShown0 + i, shownV); notifyHostParameterChanged(kPitchShown0 + i); }
             }
+#ifdef SIXTEEN04_DESKTOP
+            // desktop: the host owns the faders' values (automation); the notes are quantized when they play anyway
+            for (int i = 0; false && i < kSteps; ++i)
+#else
             for (int i = 0; semis && i < kSteps; ++i)
+#endif
             {
                 const float v = get(kPitch0 + i);
                 if (v != seen[i]) { seen[i] = v; since[i] = clock::now(); continue; }
@@ -1870,7 +1912,7 @@ private:
     Routes routes_ = {};
     std::atomic<bool> patchDirty_{ true };
     std::vector<float> send_[4] = { std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk) };
-    sixteen04::Drive drive_; sixteen04::Chorus chorus_; sixteen04::PingPong delay_; sixteen04::Reverb reverb_;
+    sixteen04::Drive drive_; sixteen04::Chorus chorus_; FxDelay delay_; FxReverb reverb_;
     double bpm_ = 120.0;
 };
 
