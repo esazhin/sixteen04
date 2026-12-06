@@ -179,7 +179,13 @@ enum { kIdxWave = 0, kIdxAttack, kIdxDecay, kIdxSustain, kIdxRelease, kIdxCutoff
        kIdxKeyTrk, kIdxVelFilt, kIdxGlide, kIdxLevel, kIdxBusVoice, kIdxSend1, kIdxSend2, kIdxSend3, kIdxSend4,
        kIdxMode, kIdxDrive, kIdxAccent, kIdxEqLow, kIdxEqHigh };
 // Cutoff is stored as 0..100 % of a LOG scale: every % is the same musical step (30 Hz .. 16 kHz).
-inline float cutoffHz(float pct) { return 30.0f * std::pow(16000.0f / 30.0f, pct / 100.0f); }
+// CUTOFF fader: 60 Hz .. 12 kHz, log (Eugene 2026-12-06: with 30 Hz .. 16 kHz only the middle did anything - below
+// ~130 Hz most notes sound closed, above ~8 kHz it is only air). The envelope / key track / cables still reach 20 Hz..18 kHz.
+constexpr float kCutLoHz = 60.0f, kCutHiHz = 12000.0f;
+inline float cutoffHz(float pct) { return kCutLoHz * std::pow(kCutHiHz / kCutLoHz, pct / 100.0f); }
+inline float cutoffPct(float hz) { const float x = 100.0f * std::log(hz / kCutLoHz) / std::log(kCutHiHz / kCutLoHz); return x < 0.0f ? 0.0f : (x > 100.0f ? 100.0f : x); }
+// presets' numbers were written on the old 30 Hz .. 16 kHz scale: the same Hz on the new one
+inline float oldCutoffPct(float oldPct) { return std::round(cutoffPct(30.0f * std::pow(16000.0f / 30.0f, oldPct / 100.0f)) * 10.0f) / 10.0f; }
 // Starting sounds per bus (plain values, in kVoiceParams order):
 //   wave (0 sine, 1 triangle, 2 saw, 3 square, 4 pulse 25 %, 5 noise), attack ms, decay ms, sustain %, release ms, cutoff Hz, resonance %, env amt %, key trk %, vel>filt %,
 //   glide ms, level %, voice on, send 1-4 %, filter mode (0 LP, 1 BP, 2 HP), drive %, accent %, EQ low dB, EQ high dB
@@ -318,7 +324,7 @@ public:
             addParam(mpc::floatParam(id("decay").c_str(), nm("Decay").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxDecay]), "", 1));   // shown in ms / s
             addParam(mpc::floatParam(id("sustain").c_str(), nm("Sustain").c_str(), 0.0f, 100.0f, sixteen04::sustainFader(pr[kIdxSustain]), "%", 0));   // level = fader squared
             addParam(mpc::floatParam(id("release").c_str(), nm("Release").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxRelease]), "", 1));   // shown in ms / s
-            addParam(mpc::floatParam(id("cutoff").c_str(), nm("Cutoff").c_str(), 0.0f, 100.0f, pr[kIdxCutoff], "", 1));   // log scale, shown in Hz
+            addParam(mpc::floatParam(id("cutoff").c_str(), nm("Cutoff").c_str(), 0.0f, 100.0f, oldCutoffPct(pr[kIdxCutoff]), "", 1));   // log scale, shown in Hz
             addParam(mpc::floatParam(id("res").c_str(), nm("Resonance").c_str(), 0.0f, 100.0f, sixteen04::oldResFader(pr[kIdxRes]), "%", 0));   // even in dB
             addParam(mpc::floatParam(id("envamt").c_str(), nm("Env Amt").c_str(), 0.0f, 100.0f, pr[kIdxEnvAmt], "%", 0));
             addParam(mpc::floatParam(id("keytrk").c_str(), nm("Key Trk").c_str(), 0.0f, 100.0f, pr[kIdxKeyTrk], "%", 0));
@@ -450,7 +456,7 @@ public:
         auto voice = [](std::vector<float>& v, int bus, int idx, float val)
         {
             // preset numbers are written in the old units (the sound they were made with): converted here (2026-12-06)
-            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::oldMsFader(val) : idx == kIdxRes ? sixteen04::oldResFader(val)
+            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::oldMsFader(val) : idx == kIdxRes ? sixteen04::oldResFader(val) : idx == kIdxCutoff ? oldCutoffPct(val)
                           : idx == kIdxMode ? val * 50.0f : val;   // old LP / BP / HP 0 / 1 / 2 -> the MODE fader
             v[kBusVoice0 + bus * kVP + idx] = idx == kIdxSustain ? sixteen04::sustainFader(val) : t;
             if (idx >= kIdxAttack && idx <= kIdxRelease) v[kFEnv0 + bus * kFEP + (idx - kIdxAttack)] = t;   // filter env follows

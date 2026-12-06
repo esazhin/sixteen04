@@ -75,7 +75,7 @@ int main()
     }
     {   // FILTER MODE morph (2026-12-06): LP 0 -> band -> BP 50 -> band -> HP 100, at cutoff 1 kHz, a saw on A3 (220 Hz)
         const int M = P::kBusVoice0 + kIdxMode, C = P::kBusVoice0 + kIdxCutoff;
-        const float c1k = 100.0f * std::log(1000.0f / 30.0f) / std::log(16000.0f / 30.0f);
+        const float c1k = cutoffPct(1000.0f);
         auto at = [&](float m) { return render({ { W, 2 }, { C, c1k }, { M, m } }, 22050); };
         auto lp = at(0), b40 = at(40), b75 = at(75), hp = at(100), bp = at(50);
         auto db = [](double a, double b) { return 20 * std::log10(a / b); };
