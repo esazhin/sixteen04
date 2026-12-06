@@ -1,0 +1,1761 @@
+// Sixteen04 - four 1601-style step sequencer pages for MPC OS (official plugin SDK).
+//
+// Grown from Sixteen01 (one page): 4 pages x 16 steps, split into LINES (lines.h):
+//   CHAIN pages join the MAIN line (global ORDER / STEP LENGTH, up to 64 steps); a LANE page is its own 16-step
+//   line (its own ORDER / LENGTH); a STANDALONE stage (8 steps) leaves its page's line and loops on its own at the
+//   stage's LENGTH. Up to 13 line slots, each with its own step order (step_order.h), clock, note and voice.
+//
+// Per line, per step boundary (all locked to the MPC transport, never early, see process()):
+//     next step (FW / BW / RND / OSC, stage RND, CONTROL: REST / SKIP / RESET)
+//     -> note = base (or the last pad/key with Follow) + fader quantized to the semitone range
+//     -> bus = the step's BUSES line: bus 1, bus 2, or the stage's bus -> MIDI channel and built-in voice
+//     -> the plugin's ALSA port "Sixteen04 Out" and the bus's mono voice (oscillator -> SVF -> ADSR, EQ, sends)
+//   Outputs: 12 stereo pairs, as Sixteen01: MIX / buses 2-8 (Separate) / SEND 1-4.
+//   Playhead: one parameter per stage (0 = none, 1..8 = its step), so several lines can light at once.
+//   Choice parameters of the top switch row are ordered so the TOP position is the HIGHEST value.
+
+#include "mpc_plugin.h"
+#include "alsa_seq.h"
+#include "step_order.h"
+#include "lines.h"
+#include "fx.h"
+#include "shape_osc.h"
+#include "env.h"
+#include "dsp/adsr.h"
+#include "dsp/oscillator.h"
+#include "dsp/svf.h"
+#include "dsp/math.h"
+#include "dsp/noise.h"
+#include "dsp/biquad.h"
+
+#include <algorithm>
+#include <functional>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+namespace {
+const char* kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+std::string noteName(int n)
+{
+    n = n < 0 ? 0 : (n > 127 ? 127 : n);
+    return std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 2);   // MPC naming: note 60 = C3
+}
+const double kDivBeats[8] = { 4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
+const std::vector<std::string> kDivNames = { "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+const std::vector<std::string> kBusNames = { "Bus 1", "Bus 2", "Bus 3", "Bus 4", "Bus 5", "Bus 6", "Bus 7", "Bus 8" };
+const std::vector<std::string> kOrderNames = { "FW", "BW", "RND", "OSC" };
+constexpr int kBuses = 8, kVP = 22;
+constexpr int kPageBaseLo = 12;                          // per-page BASE NOTE: C0 (12) .. C5 (84)
+
+// STACK stereo SPREAD (Eugene 2026-12-05). Voices pair off left / right; with an odd count voice 1 stays centred.
+// Numbered from 1: 1 centre, 2 left 3 right, 4 left 5 right ... (even count: 1 left 2 right, 3 left 4 right ...).
+// SPREAD s (0..2 = 0..200 %) puts the FIRST pair at s (capped at 100 %); later pairs move proportionally less, the
+// last pair at half of it, so it keeps opening after the first pair stopped and reaches 100 % at SPREAD 200 %.
+//   pair j of P: position = min(1, s / (1 + j / (P - 1)))      (P = 1: min(1, s))
+// Returns the pan of voice k (0-based) of nv: -1 hard left .. +1 hard right.
+inline float stackPan(int k, int nv, float s)
+{
+    const bool centre = nv % 2 == 1;
+    if (centre && k == 0) return 0.0f;
+    const int idx = centre ? k - 1 : k, pairs = nv / 2, j = idx / 2;
+    const float f = pairs > 1 ? 1.0f / (1.0f + (float)j / (float)(pairs - 1)) : 1.0f;
+    const float pos = std::min(1.0f, s * f);
+    return idx % 2 == 0 ? -pos : pos;
+}
+// Per-bus voice STACK (Eugene 2026-12-05): up to 8 oscillators per bus; voice k plays the note + k x INTERVAL
+// semitones ("climb": +12 octave towers, +7 stacked fifths), DETUNE spreads them in cents; every voice plays the
+// same blend of the main WAVE and the BLEND WAVE (BLEND = how much of the second).
+constexpr int kSP = 5, kMaxStack = 8;
+// FILTER envelope (Eugene 2026-12-05: "second page for ADSR - this will be filter envelope"): its own ADSR per bus drives
+// ENV AMT (and the accent sweep). Defaults = the bus's amp envelope, so a bus sounds as it did with one envelope.
+constexpr int kFEP = 4;
+enum { kFeAtk = 0, kFeDec, kFeSus, kFeRel };
+// Per-bus LFO (Eugene 2026-12-05: "per bus LFO is money"): shape, sync, free rate, retrigger on each note.
+constexpr int kLP = 4;
+enum { kLfoShape = 0, kLfoSync, kLfoRate, kLfoRetrig };
+const std::vector<std::string> kLfoShapes = { "Sine", "Triangle", "Saw Up", "Saw Down", "Square", "S&H" };
+const std::vector<std::string> kLfoSyncs = { "Free", "4 Bars", "2 Bars", "1 Bar", "1/2", "1/4", "1/8", "1/16", "1/4T", "1/8T", "1/16T" };
+const double kLfoBeats[11] = { 0.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0, 1.0 / 6.0 };   // beats per cycle
+
+// PATCH page (Eugene 2026-12-05): a patchbay of 64 columns, 4 rows of 16. Column k has OUT k on top, IN k below and
+// a switch between them: N (normal: OUT k feeds IN k until either jack holds a cable), H (half-normal: only a cable
+// in IN k breaks it; a cable taken from OUT k leaves the normal in place), T (thru: never connected unless patched).
+// One cable per jack, like hardware. Every cable has one of 16 colours. Signals are control voltages: envelopes
+// 0..1, LFOs / random / noise -1..1, gates 0 / 1, pitch 1.0 = one octave. Each IN has a DEPTH (-100..100 %).
+// Rows 1-2 work now (voices, LFOs, live / FX); rows 3-4 (pages, stages) are laid out and come next.
+constexpr int kJacks = 48, kCols = 12, kLiveJacks = kJacks, kColours = 16;   // 4 rows x 12 (Eugene 2026-12-06: bigger text)
+enum { kModeN = 0, kModeH, kModeT };
+enum { kOutPadNote = 24, kOutPadVel, kOutPressure, kOutRandom, kOutNoise, kOutBeat, kOutBar, kOutPlaying };
+inline std::string jackName(bool out, int k)
+{
+    const std::string n1 = std::to_string(k % 16 / 2 + 1);
+    if (k < 16) return out ? (k % 2 ? "FENV " : "AMP ") + n1 : (k % 2 ? "CUT " : "VCA ") + n1;
+    if (k < 24) return (out ? "LFO " : "PITCH ") + std::to_string(k - 15);
+    if (k < 32)
+    {
+        static const char* o[8] = { "PAD NOTE", "PAD VEL", "PRESSURE", "RANDOM", "NOISE", "BEAT", "BAR", "PLAYING" };
+        static const char* i[8] = { "DRIVE", "CHORUS", "DLY FB", "REV SIZE", "TRANSP", "GATE", "HUMANIZE", "VOLUME" };
+        return out ? o[k - 24] : i[k - 24];
+    }
+    if (k < 48)
+    {
+        static const char* o[4] = { " CLK", " GATE", " CV", " END" };
+        static const char* i[4] = { " STEP", " RESET", " TRANSP", " RND" };
+        return "P" + std::to_string((k - 32) / 4 + 1) + (out ? o[(k - 32) % 4] : i[(k - 32) % 4]);
+    }
+    static const char* o[2] = { " GATE", " CV" };
+    static const char* i[2] = { " STEP", " TRANSP" };
+    return "S" + std::to_string((k - 48) / 2 + 1) + (out ? o[(k - 48) % 2] : i[(k - 48) % 2]);
+}
+// Defaults: H where a normal exists (like a synth: taking a signal from an OUT never silences its own IN), T elsewhere.
+// Jack roles (Eugene 2026-12-05: "we can always change any jack designation from an organized list"): every OUT
+// and IN of rows 1-2 has a role, picked by group (TYPE) and ITEM. The default layout is the factory one above.
+// OUT roles = the 64 factory OUT names (ids as above). IN roles (dest ids):
+enum { kDVca = 0, kDCut = 8, kDPitch = 16, kDShape = 24, kDReso = 32, kDLevel = 40, kDLfoRate = 48,
+       kDDrive = 56, kDChorus, kDDlyFb, kDRevSize, kDTransp, kDGate, kDHuman, kDVolume, kDPages = 64, kDStages = 80, kInRoles = 96 };
+constexpr int kOutRoles = 80;                    // + GATE b (64..71): bus b's note is sounding; NOTE b (72..79): its pitch, 1.0 = an octave from C3
+struct RoleGroup { const char* name; int first, count; };
+constexpr int kOutGroupCount = 8, kInGroupCount = 11;
+const RoleGroup kOutGroups[kOutGroupCount] = { { "ENVELOPE", 0, 16 }, { "LFO", 16, 8 }, { "PADS", 24, 3 }, { "CLOCK", 27, 5 }, { "PAGES", 32, 16 },
+                                               { "STAGES", 48, 16 }, { "BUS GATE", 64, 8 }, { "BUS NOTE", 72, 8 } };
+const RoleGroup kInGroups[kInGroupCount] = { { "VCA", 0, 8 }, { "CUTOFF", 8, 8 }, { "PITCH", 16, 8 }, { "SHAPE", 24, 8 }, { "RESO", 32, 8 }, { "LEVEL", 40, 8 },
+                                  { "LFO RATE", 48, 8 }, { "FX", 56, 4 }, { "GLOBAL", 60, 4 }, { "PAGES", 64, 16 }, { "STAGES", 80, 16 } };
+inline std::string inRoleName(int d)
+{
+    if (d < 56) { static const char* g[7] = { "VCA ", "CUT ", "PITCH ", "SHAPE ", "RESO ", "LEVEL ", "RATE " }; return g[d / 8] + std::to_string(d % 8 + 1); }
+    if (d < 64) { static const char* f[8] = { "DRIVE", "CHORUS", "DLY FB", "REV SIZE", "TRANSP", "GATE", "HUMANIZE", "VOLUME" }; return f[d - 56]; }
+    if (d < 80) { static const char* q[4] = { " STEP", " RESET", " TRANSP", " RND" }; return "P" + std::to_string((d - 64) / 4 + 1) + q[(d - 64) % 4]; }
+    static const char* q[2] = { " STEP", " TRANSP" };
+    return "S" + std::to_string((d - 80) / 2 + 1) + q[(d - 80) % 2];
+}
+inline std::string outRoleName(int s) { return s < 64 ? jackName(true, s) : (s < 72 ? "GATE " : "NOTE ") + std::to_string(s % 8 + 1); }
+inline int roleGroup(bool out, int id)
+{
+    const RoleGroup* g = out ? kOutGroups : kInGroups; const int n = out ? kOutGroupCount : kInGroupCount;
+    for (int t = n - 1; t >= 0; --t) if (id >= g[t].first) return t;
+    return 0;
+}
+// INIT layout (Eugene 2026-12-05/06, from his studio patchbay): each column is one unit - its OUT and its IN belong
+// to the same thing - and every switch starts on T, so nothing is committed. 4 rows x 12, blocks of three:
+//   rows 1-2  bus 1..8, three columns each: AMP -> VCA, FENV -> CUT, LFO -> SHAPE
+//   row 3     page 1..4: CLK -> STEP, GATE -> RESET, CV -> TRANSP
+//   row 4     stages, OUT shifted by one like his pedal chain - S1 GATE over S2 STEP ... S8 GATE over S1 STEP (switch
+//             one to N / H and that stage steps on the previous one's notes, no cable); then 4 live: PAD NOTE -> TRANSP,
+//             PAD VEL -> VOLUME, PRESSURE -> DRIVE, BEAT -> REV SIZE. Anything else: double tap a name (roles).
+inline int defOutRole(int k)
+{
+    if (k < 24) { const int b = k / 12 * 4 + k % 12 / 3, u = k % 3; return u == 0 ? 2 * b : u == 1 ? 2 * b + 1 : 16 + b; }
+    if (k < 36) { const int pg = (k - 24) / 3, u = (k - 24) % 3; return 32 + 4 * pg + u; }
+    if (k < 44) return 48 + 2 * (k - 36);
+    static const int live[4] = { 24, 25, 26, 29 };
+    return live[k - 44];
+}
+inline int defInRole(int k)
+{
+    if (k < 24) { const int b = k / 12 * 4 + k % 12 / 3, u = k % 3; return (u == 0 ? kDVca : u == 1 ? kDCut : kDShape) + b; }
+    if (k < 36) { const int pg = (k - 24) / 3, u = (k - 24) % 3; return kDPages + 4 * pg + u; }
+    if (k < 44) return kDStages + 2 * ((k - 36 + 1) % 8);
+    static const int live[4] = { kDTransp, kDVolume, kDDrive, kDRevSize };
+    return live[k - 44];
+}
+constexpr int kMaxFeeds = 8;
+inline int defMode(int) { return kModeT; }
+inline float defDepth(int k)
+{
+    const int d = defInRole(k);
+    return d < kDPitch || d == kDTransp || d >= kDPages ? 100.0f : d < kDShape ? 10.0f : 50.0f;   // PITCH 10 % = +-1.2 st
+}
+enum { kStVoices = 0, kStDetune, kStInterval, kStBlendWave, kStBlend };   // per-bus voice settings, in this order:
+enum { kIdxWave = 0, kIdxAttack, kIdxDecay, kIdxSustain, kIdxRelease, kIdxCutoff, kIdxRes, kIdxEnvAmt,
+       kIdxKeyTrk, kIdxVelFilt, kIdxGlide, kIdxLevel, kIdxBusVoice, kIdxSend1, kIdxSend2, kIdxSend3, kIdxSend4,
+       kIdxMode, kIdxDrive, kIdxAccent, kIdxEqLow, kIdxEqHigh };
+// Cutoff is stored as 0..100 % of a LOG scale: every % is the same musical step (30 Hz .. 16 kHz).
+inline float cutoffHz(float pct) { return 30.0f * std::pow(16000.0f / 30.0f, pct / 100.0f); }
+// Starting sounds per bus (plain values, in kVoiceParams order):
+//   wave (0 sine, 1 triangle, 2 saw, 3 square, 4 pulse 25 %, 5 noise), attack ms, decay ms, sustain %, release ms, cutoff Hz, resonance %, env amt %, key trk %, vel>filt %,
+//   glide ms, level %, voice on, send 1-4 %, filter mode (0 LP, 1 BP, 2 HP), drive %, accent %, EQ low dB, EQ high dB
+//   (cutoff in % of the log scale: 54 % = 900 Hz, 65 % = 1.8 kHz, 67 % = 2 kHz, 37 % = 300 Hz)
+const float kBusPresets[kBuses][kVP] = {
+    { 2, 3, 250, 60, 150,   54, 30, 50, 50, 30,  0, 80, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },   // 1 saw pluck
+    { 3, 5, 400, 70, 250,   65, 45, 40, 50, 30, 60, 70, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },   // 2 square lead with glide
+    { 0, 2, 300, 80, 120,   67,  0,  0,  0,  0,  0, 85, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },   // 3 sine sub
+    { 2, 1, 180, 10, 200,   37, 75, 80, 30, 50,  0, 70, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },   // 4 resonant saw sweep
+    { 2, 3, 250, 60, 150,   54, 30, 50, 50, 30,  0, 80, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },
+    { 2, 3, 250, 60, 150,   54, 30, 50, 50, 30,  0, 80, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },
+    { 2, 3, 250, 60, 150,   54, 30, 50, 50, 30,  0, 80, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },
+    { 2, 3, 250, 60, 150,   54, 30, 50, 50, 30,  0, 80, 1, 0, 0, 0, 0, 0, 0, 50, 0, 0 },
+};
+} // namespace
+
+class Sixteen04 : public mpc::Plugin
+{
+public:
+    // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
+    struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; };
+    static const int kSteps = sixteen04::kMaxSteps, kPages = sixteen04::kPages, kStages = sixteen04::kStages;
+    static const int kLines = sixteen04::kLines;
+    // Parameter indices (contiguous: parameters are added in this order). Free to change until the first release.
+    enum
+    {
+        kVolume = 0, kLayer, kOrder, kStepBtn, kResetBtn, kVoice, kPort, kBase, kQuant, kDiv, kGate, kFollow,
+        kAccent, kPadBus, kVelocity, kHumanize, kLoopSync, kOutMode, kFilterPage, kDiagXport, kDiagSteps, kPages_,
+        kPageLane0,                         // per page: Chain / Lane
+        kPageOrder0 = kPageLane0 + kPages,  // per page: its ORDER when a Lane
+        kPageDiv0 = kPageOrder0 + kPages,   // per page: its LENGTH when a Lane
+        kStageRnd0 = kPageDiv0 + kPages,    // per stage: RND
+        kStandalone0 = kStageRnd0 + kStages,// per stage: STANDALONE
+        kStageDiv0 = kStandalone0 + kStages,// per stage: LENGTH when standalone
+        kStageBus0 = kStageDiv0 + kStages,  // per stage: the bus of its line-3 steps
+        kPlayhead0 = kStageBus0 + kStages,  // per stage: 0 = not playing, 1..8 = the step sounding (UI)
+        kPitch0 = kPlayhead0 + kStages,     // per step: fader (0..1)
+        kBus0 = kPitch0 + kSteps,           // per step: BUSES layer: 2 = bus 1, 1 = bus 2, 0 = stage bus
+        kPlay0 = kBus0 + kSteps,            // per step: PLAY layer: 2 = play, 1 = accent, 0 = tie
+        kCtl0 = kPlay0 + kSteps,            // per step: CONTROL position: 2 = rest, 1 = skip, 0 = reset
+        kCtlOn0 = kCtl0 + kSteps,           // per step: CONTROL on
+        kBusVoice0 = kCtlOn0 + kSteps,      // per bus b, setting k: kBusVoice0 + b * kVP + k
+        kFx0 = kBusVoice0 + kBuses * kVP,   // built-in send effects (FX page):
+        kFxMode = kFx0,                     //   Internal (SEND 1-4 -> the effects below) / Outputs (pairs 9-12)
+        kDrvAmt, kDrvTone, kDrvLowCut, kDrvRet,
+        kChRate, kChDepth, kChDelay, kChRet,
+        kDlTime, kDlFb, kDlTone, kDlRet,
+        kRvSize, kRvDamp, kRvPre, kRvRet,
+        kStack0,                            // per bus b, setting k (kSt...): kStack0 + b * kSP + k  (VOICE page, right side)
+        kPageMute0 = kStack0 + kBuses * 5,  // per page: MUTE (steps keep running, silent)
+        kStageMute0 = kPageMute0 + kPages,  // per stage: MUTE
+        kPageUse0 = kStageMute0 + kStages,  // per page: in the main chain (PAGES IN USE switches); kPages_ is unused
+        kPageBase0 = kPageUse0 + kPages,    // per page: BASE NOTE (index 0 = note 12 = C0, for bass); kBase is unused
+        kPageRange0 = kPageBase0 + kPages,  // per page: the note range, read-only text for the skin
+        kSpread0 = kPageRange0 + kPages,    // per bus: STACK stereo SPREAD 0-200 % (appended: saved states keep their indices)
+        kPageLock0 = kSpread0 + kBuses,     // per page: LOCK the range in Follow (the key moves by octaves into it)
+        kStageShare0 = kPageLock0 + kPages, // per stage, read-only: bit b set = it plays on bus b+1, which another part also uses
+        kEnvPage = kStageShare0 + kStages,  // VOICE page ENVELOPE section: 0 = AMP, 1 = FILTER (UI only)
+        kFEnv0,                             // per bus b, FILTER envelope k (kFE...): kFEnv0 + b * kFEP + k
+        kLfo0 = kFEnv0 + kBuses * kFEP,     // per bus b, LFO setting k (kLfo...): kLfo0 + b * kLP + k
+        kCable0 = kLfo0 + kBuses * kLP,     // PATCH, per IN k: the OUT its cable comes from, -1 = no cable
+        kCableCol0 = kCable0 + kJacks,      //   per IN k: that cable's colour 0..15
+        kColMode0 = kCableCol0 + kJacks,    //   per column: N / H / T
+        kDepth0 = kColMode0 + kJacks,       //   per IN: DEPTH -100..100 %
+        kOutJack0 = kDepth0 + kJacks,       //   display, per OUT: 0 empty, 1..16 plug colour, +17 = picked
+        kInJack0 = kOutJack0 + kJacks,      //   display, per IN: the same; its text = where the cable comes from
+        kColView0 = kInJack0 + kJacks,      //   display, per column: mode * 2 + (normal live)
+        kJackTap = kColView0 + kJacks,      //   a jack was tapped: 1..64 OUT, 65..128 IN (reset to 0 at once)
+        kPatchArmed,                        //   display: 1 = a jack is picked, waiting for the other end
+        kPatchMsg,                          //   display: the help line's text
+        kPatchSel,                          //   the jack shown in the side panel (0..63 OUT, 64..127 IN); before the proxies
+        kPatchInfo,                         //   display: the side panel's cable text
+        kSelDepth, kSelMode, kSelColour,    //   side panel controls: proxies of the selected IN's depth / column's switch / cable colour
+        kUnpatch,                           //   side panel UNPATCH button
+        kShape0,                            // per bus: SHAPE 0..100 % (pulse width, skew, bend, fold, noise colour)
+        kOutRole0 = kShape0 + kBuses,       // PATCH, per OUT: its role (0..63)
+        kInRole0 = kOutRole0 + kJacks,      //   per IN: its role (dest id 0..95)
+        kSelType = kInRole0 + kJacks, kSelItem,   // side panel TYPE / ITEM
+        kShowSwitches,                      //   PATCH: the back of the bay - one big N / H / T per column instead of the jacks of the selected jack's role (after the roles: loads stay consistent)
+        kNumParams
+    };
+
+    Sixteen04() : mpc::Plugin(makeInfo())
+    {
+        addParam(mpc::floatParam("volume", "Volume", 0.0f, 1.0f, 0.6f));
+        addParam(mpc::choiceParam("layer", "Top Row", { "BUSES", "PLAY", "CONTROL" }, 0));
+        addParam(mpc::choiceParam("order", "Order", kOrderNames, 0));
+        addParam(mpc::boolParam("stepbtn", "Step", false));
+        addParam(mpc::boolParam("resetbtn", "Reset", false));
+        addParam(mpc::boolParam("voice", "Voice", true));
+        addParam(mpc::boolParam("port", "MIDI Port", true));
+        { std::vector<std::string> notes; for (int n = 24; n <= 84; ++n) notes.push_back(noteName(n));
+          addParam(mpc::choiceParam("base", "Base Note", notes, 60 - 24)); }   // index 0 = note 24
+        addParam(mpc::choiceParam("quant", "Quantize Pitch", { "Free", "1 Oct", "2 Oct" }, 2));
+        addParam(mpc::choiceParam("div", "Step Length", kDivNames, 5));
+        addParam(mpc::floatParam("gate", "Gate", 5.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::choiceParam("follow", "Follow", { "Off", "Hold", "Gate" }, 1));   // HOLD: the pad pressed = the start note
+        addParam(mpc::intParam("accent", "Accent Vel", 1, 127, 127));
+        // EDIT (default): pads play the bus whose VOICE / STACK controls were touched last (Eugene 2026-12-05: "play the
+        // bus i'm adjusting"). The plugin cannot see which VOICE tab is on screen, only which bus's controls move.
+        addParam(mpc::choiceParam("padbus", "Pad Bus", { "1", "2", "3", "4", "5", "6", "7", "8", "Edit" }, 8));
+        addParam(mpc::intParam("velocity", "Velocity", 1, 127, 100));
+        addParam(mpc::floatParam("humanize", "Humanize", 0.0f, 100.0f, 0.0f, "%", 0));
+        addParam(mpc::choiceParam("loopsync", "Loop Sync", { "Free", "Restart" }, 0));
+        addParam(mpc::choiceParam("outmode", "Outputs", { "Mix", "Separate" }, 0));
+        { mpc::Param p = mpc::choiceParam("filterpage", "Filter Page", { "1", "2" }, 0); p.automatable = false; addParam(p); }
+        { mpc::Param p = mpc::intParam("diag_xport", "Transport", 0, 1, 0); p.automatable = false; addParam(p); }
+        { mpc::Param p = mpc::intParam("diag_steps", "Engine", 0, 1, 0); p.automatable = false; addParam(p); }
+        addParam(mpc::choiceParam("pages", "Pages", { "1", "2", "3", "4" }, 0));
+        auto n1 = [](const char* fmt, int k) { char b[32]; std::snprintf(b, sizeof b, fmt, k + 1); return std::string(b); };
+        for (int p = 0; p < kPages; ++p) addParam(mpc::choiceParam(n1("page%dlane", p).c_str(), n1("Page %d Mode", p).c_str(), { "Chain", "Lane" }, 0));
+        for (int p = 0; p < kPages; ++p) addParam(mpc::choiceParam(n1("page%dorder", p).c_str(), n1("Page %d Order", p).c_str(), kOrderNames, 0));
+        for (int p = 0; p < kPages; ++p) addParam(mpc::choiceParam(n1("page%ddiv", p).c_str(), n1("Page %d Length", p).c_str(), kDivNames, 5));
+        for (int s = 0; s < kStages; ++s) addParam(mpc::boolParam(n1("stage%drnd", s).c_str(), n1("Stage %d RND", s).c_str(), false));
+        for (int s = 0; s < kStages; ++s) addParam(mpc::boolParam(n1("stage%dalone", s).c_str(), n1("Stage %d Alone", s).c_str(), false));
+        for (int s = 0; s < kStages; ++s) addParam(mpc::choiceParam(n1("stage%ddiv", s).c_str(), n1("Stage %d Length", s).c_str(), kDivNames, 3));
+        for (int s = 0; s < kStages; ++s) addParam(mpc::choiceParam(n1("stagebus%d", s).c_str(), n1("Stage %d Bus", s).c_str(), kBusNames, s));
+        for (int s = 0; s < kStages; ++s)
+        { mpc::Param p = mpc::intParam(n1("playhead%d", s).c_str(), n1("Playhead %d", s).c_str(), 0, 8, 0); p.automatable = false; addParam(p); }
+        // Default pattern on every page: J. S. Bach, Prelude in C major BWV 846, bar 1 (public domain).
+        // Init (Eugene 2026-12-05): every step on the base note; page 1 alone in the chain; Follow HOLD
+        for (int i = 0; i < kSteps; ++i) addParam(mpc::floatParam(n1("pitch%d", i).c_str(), n1("Step %d", i).c_str(), 0.0f, 1.0f, 0.0f));
+        for (int i = 0; i < kSteps; ++i) addParam(mpc::choiceParam(n1("bus%d", i).c_str(), n1("Bus %d", i).c_str(), { "Stage Bus", "Bus 2", "Bus 1" }, 2));
+        for (int i = 0; i < kSteps; ++i) addParam(mpc::choiceParam(n1("play%d", i).c_str(), n1("Play %d", i).c_str(), { "Tie", "Accent", "Play" }, 2));
+        for (int i = 0; i < kSteps; ++i) addParam(mpc::choiceParam(n1("ctl%d", i).c_str(), n1("Control %d", i).c_str(), { "Reset", "Skip", "Rest" }, 1));
+        for (int i = 0; i < kSteps; ++i) addParam(mpc::boolParam(n1("ctlon%d", i).c_str(), n1("Control %d On", i).c_str(), false));
+        for (int b = 0; b < kBuses; ++b)                          // every bus: its own voice, from its preset
+        {
+            const float* pr = kBusPresets[b];
+            auto nm = [b](const char* n) { return "B" + std::to_string(b + 1) + " " + n; };
+            auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
+            addParam(mpc::choiceParam(id("wave").c_str(), nm("Wave").c_str(), { "Sine", "Triangle", "Saw", "Square", "Pulse", "Noise" }, (int)pr[kIdxWave]));
+            addParam(mpc::logParam(id("attack").c_str(), nm("Attack").c_str(), 0.5f, 10000.0f, pr[kIdxAttack], "ms", 1));
+            addParam(mpc::logParam(id("decay").c_str(), nm("Decay").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxDecay]), "ms", 0));
+            addParam(mpc::floatParam(id("sustain").c_str(), nm("Sustain").c_str(), 0.0f, 100.0f, sixteen04::sustainFader(pr[kIdxSustain]), "%", 0));   // level = fader squared
+            addParam(mpc::logParam(id("release").c_str(), nm("Release").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxRelease]), "ms", 0));
+            addParam(mpc::floatParam(id("cutoff").c_str(), nm("Cutoff").c_str(), 0.0f, 100.0f, pr[kIdxCutoff], "", 1));   // log scale, shown in Hz
+            addParam(mpc::floatParam(id("res").c_str(), nm("Resonance").c_str(), 0.0f, 100.0f, pr[kIdxRes], "%", 0));
+            addParam(mpc::floatParam(id("envamt").c_str(), nm("Env Amt").c_str(), 0.0f, 100.0f, pr[kIdxEnvAmt], "%", 0));
+            addParam(mpc::floatParam(id("keytrk").c_str(), nm("Key Trk").c_str(), 0.0f, 100.0f, pr[kIdxKeyTrk], "%", 0));
+            addParam(mpc::floatParam(id("velflt").c_str(), nm("Vel>Filt").c_str(), 0.0f, 100.0f, pr[kIdxVelFilt], "%", 0));
+            addParam(mpc::floatParam(id("glide").c_str(), nm("Glide").c_str(), 0.0f, 1000.0f, pr[kIdxGlide], "ms", 0, 0.4f));
+            addParam(mpc::floatParam(id("level").c_str(), nm("Level").c_str(), 0.0f, 100.0f, pr[kIdxLevel], "%", 0));
+            addParam(mpc::boolParam(id("on").c_str(), nm("Voice").c_str(), pr[kIdxBusVoice] >= 0.5f));
+            for (int q = 0; q < 4; ++q)
+            {
+                const std::string sid = "send" + std::to_string(q + 1), snm = "Send " + std::to_string(q + 1);
+                addParam(mpc::floatParam(id(sid.c_str()).c_str(), nm(snm.c_str()).c_str(), 0.0f, 100.0f, pr[kIdxSend1 + q], "%", 0));
+            }
+            addParam(mpc::choiceParam(id("mode").c_str(), nm("Filter").c_str(), { "LP", "BP", "HP" }, (int)pr[kIdxMode]));
+            addParam(mpc::floatParam(id("drive").c_str(), nm("Drive").c_str(), 0.0f, 100.0f, pr[kIdxDrive], "%", 0));
+            addParam(mpc::floatParam(id("accent").c_str(), nm("Accent").c_str(), 0.0f, 100.0f, pr[kIdxAccent], "%", 0));
+            addParam(mpc::floatParam(id("eqlow").c_str(), nm("EQ Low").c_str(), -12.0f, 12.0f, pr[kIdxEqLow], "dB", 1));
+            addParam(mpc::floatParam(id("eqhigh").c_str(), nm("EQ High").c_str(), -12.0f, 12.0f, pr[kIdxEqHigh], "dB", 1));
+        }
+        addParam(mpc::choiceParam("fxmode", "FX Mode", { "Internal", "Outputs" }, 0));
+        addParam(mpc::floatParam("drvamt", "Drive", 0.0f, 100.0f, 60.0f, "%", 0));
+        addParam(mpc::floatParam("drvtone", "Drive Tone", 0.0f, 100.0f, 75.0f, "%", 0));
+        addParam(mpc::floatParam("drvlow", "Drive Low Cut", 0.0f, 100.0f, 30.0f, "%", 0));
+        addParam(mpc::floatParam("drvret", "Drive Return", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::floatParam("chrate", "Chorus Rate", 0.05f, 10.0f, 0.8f, "Hz", 2, 0.4f));
+        addParam(mpc::floatParam("chdepth", "Chorus Depth", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::floatParam("chdelay", "Chorus Delay", 0.0f, 100.0f, 40.0f, "%", 0));
+        addParam(mpc::floatParam("chret", "Chorus Return", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::choiceParam("dltime", "Delay Time", { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" }, 2));
+        addParam(mpc::floatParam("dlfb", "Delay Feedback", 0.0f, 95.0f, 55.0f, "%", 0));
+        addParam(mpc::floatParam("dltone", "Delay Tone", 0.0f, 100.0f, 60.0f, "%", 0));
+        addParam(mpc::floatParam("dlret", "Delay Return", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::floatParam("rvsize", "Reverb Size", 0.0f, 100.0f, 60.0f, "%", 0));
+        addParam(mpc::floatParam("rvdamp", "Reverb Damp", 0.0f, 100.0f, 50.0f, "%", 0));
+        addParam(mpc::floatParam("rvpre", "Reverb Pre-Delay", 0.0f, 100.0f, 10.0f, "ms", 0));
+        addParam(mpc::floatParam("rvret", "Reverb Return", 0.0f, 100.0f, 50.0f, "%", 0));
+        for (int b = 0; b < kBuses; ++b)
+        {
+            auto nm = [b](const char* n) { return "B" + std::to_string(b + 1) + " " + n; };
+            auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
+            addParam(mpc::intParam(id("voices").c_str(), nm("Voices").c_str(), 1, kMaxStack, 1));
+            addParam(mpc::floatParam(id("detune").c_str(), nm("Detune").c_str(), 0.0f, 100.0f, 12.0f, "ct", 0));
+            addParam(mpc::intParam(id("interval").c_str(), nm("Interval").c_str(), 0, 12, 0, "st"));
+            addParam(mpc::choiceParam(id("blendwave").c_str(), nm("Blend Wave").c_str(), { "Sine", "Triangle", "Saw", "Square", "Pulse", "Noise" }, 3));
+            addParam(mpc::floatParam(id("blend").c_str(), nm("Blend").c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
+        }
+        for (int p = 0; p < kPages; ++p) addParam(mpc::boolParam(n1("page%dmute", p).c_str(), n1("Page %d Mute", p).c_str(), false));
+        for (int st = 0; st < kStages; ++st) addParam(mpc::boolParam(n1("stage%dmute", st).c_str(), n1("Stage %d Mute", st).c_str(), false));
+        for (int p = 0; p < kPages; ++p) addParam(mpc::boolParam(n1("page%duse", p).c_str(), n1("Page %d In Use", p).c_str(), p == 0));
+        {
+            std::vector<std::string> notes; for (int n = kPageBaseLo; n <= 84; ++n) notes.push_back(noteName(n));
+            for (int p = 0; p < kPages; ++p) addParam(mpc::choiceParam(n1("page%dbase", p).c_str(), n1("Page %d Base", p).c_str(), notes, 60 - kPageBaseLo));
+            for (int p = 0; p < kPages; ++p)
+            { mpc::Param q = mpc::intParam(n1("page%drange", p).c_str(), n1("Page %d Range", p).c_str(), 0, 1, 0); q.automatable = false; addParam(q); }
+        }
+        for (int b = 0; b < kBuses; ++b)
+            addParam(mpc::floatParam(("b" + std::to_string(b + 1) + "_spread").c_str(), ("B" + std::to_string(b + 1) + " Spread").c_str(), 0.0f, 200.0f, 0.0f, "%", 0));
+        for (int p = 0; p < kPages; ++p) addParam(mpc::boolParam(n1("page%dlock", p).c_str(), n1("Page %d Lock", p).c_str(), false));
+        for (int st = 0; st < kStages; ++st)
+        { mpc::Param q = mpc::intParam(n1("stage%dshare", st).c_str(), n1("Stage %d Shares Bus", st).c_str(), 0, 255, 0); q.automatable = false; addParam(q); }
+        { mpc::Param q = mpc::choiceParam("envpage", "Envelope Page", { "Amp", "Filter" }, 0); q.automatable = false; addParam(q); }
+        for (int b = 0; b < kBuses; ++b)
+        {
+            const float* pr = kBusPresets[b];
+            auto nm = [b](const char* n) { return "B" + std::to_string(b + 1) + " " + n; };
+            auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
+            addParam(mpc::logParam(id("fattack").c_str(), nm("F Attack").c_str(), 0.5f, 10000.0f, pr[kIdxAttack], "ms", 1));
+            addParam(mpc::logParam(id("fdecay").c_str(), nm("F Decay").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxDecay]), "ms", 0));
+            addParam(mpc::floatParam(id("fsustain").c_str(), nm("F Sustain").c_str(), 0.0f, 100.0f, pr[kIdxSustain], "%", 0));
+            addParam(mpc::logParam(id("frelease").c_str(), nm("F Release").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxRelease]), "ms", 0));
+        }
+        for (int b = 0; b < kBuses; ++b)
+        {
+            auto nm = [b](const char* n) { return "B" + std::to_string(b + 1) + " " + n; };
+            auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
+            addParam(mpc::choiceParam(id("lfoshape").c_str(), nm("LFO Shape").c_str(), kLfoShapes, 0));
+            addParam(mpc::choiceParam(id("lfosync").c_str(), nm("LFO Sync").c_str(), kLfoSyncs, 0));
+            addParam(mpc::floatParam(id("lforate").c_str(), nm("LFO Rate").c_str(), 0.05f, 20.0f, 5.0f, "Hz", 2, 0.4f));
+            addParam(mpc::boolParam(id("lforetrig").c_str(), nm("LFO Retrig").c_str(), false));
+        }
+        {
+            auto quiet = [this](mpc::Param q) { q.automatable = false; addParam(q); };
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("cable%d", k).c_str(), ("Cable " + std::to_string(k + 1)).c_str(), -1, kJacks - 1, -1));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("cablecol%d", k).c_str(), ("Colour " + std::to_string(k + 1)).c_str(), 0, kColours - 1, 0));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::choiceParam(n1("colmode%d", k).c_str(), ("Switch " + std::to_string(k + 1)).c_str(), { "N", "H", "T" }, defMode(k)));
+            for (int k = 0; k < kJacks; ++k) addParam(mpc::floatParam(n1("depth%d", k).c_str(), ("Depth " + std::to_string(k + 1)).c_str(), -100.0f, 100.0f, defDepth(k), "%", 0));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("outjack%d", k).c_str(), ("Out " + std::to_string(k + 1)).c_str(), 0, 2 * (kColours + 1) - 1, 0));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("injack%d", k).c_str(), ("In " + std::to_string(k + 1)).c_str(), 0, 2 * (kColours + 1) - 1, 0));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("colview%d", k).c_str(), ("View " + std::to_string(k + 1)).c_str(), 0, 12, 0));
+            quiet(mpc::intParam("jacktap", "Jack Tap", 0, 2 * kJacks, 0));
+            quiet(mpc::intParam("patcharmed", "Patch Armed", 0, 1, 0));
+            quiet(mpc::intParam("patchmsg", "Patch Help", 0, 1, 0));
+            quiet(mpc::intParam("patchsel", "Patch Selected", 0, 2 * kJacks - 1, 0));
+            quiet(mpc::intParam("patchinfo", "Patch Info", 0, 1, 0));
+            addParam(mpc::floatParam("seldepth", "Cable Depth", -100.0f, 100.0f, defDepth(0), "%", 0));
+            quiet(mpc::choiceParam("selmode", "Switch", { "N", "H", "T" }, defMode(0)));
+            quiet(mpc::intParam("selcolour", "Cable Colour", 0, kColours - 1, 0));
+            quiet(mpc::boolParam("unpatch", "Unpatch", false));
+            for (int b = 0; b < kBuses; ++b)
+                addParam(mpc::floatParam(("b" + std::to_string(b + 1) + "_shape").c_str(), ("B" + std::to_string(b + 1) + " Shape").c_str(), 0.0f, 100.0f, 50.0f, "%", 0));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("outrole%d", k).c_str(), ("Out Role " + std::to_string(k + 1)).c_str(), 0, kOutRoles - 1, defOutRole(k)));
+            for (int k = 0; k < kJacks; ++k) quiet(mpc::intParam(n1("inrole%d", k).c_str(), ("In Role " + std::to_string(k + 1)).c_str(), 0, kInRoles - 1, defInRole(k)));
+            quiet(mpc::intParam("seltype", "Jack Type", 0, 10, roleGroup(true, defOutRole(0))));
+            quiet(mpc::intParam("selitem", "Jack Item", 0, 15, 0));
+            quiet(mpc::boolParam("showswitches", "Show Switches", false));
+        }
+        if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
+        addPrograms();
+        for (long long& t : sentOffAt_) t = -1;
+        drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f);   // until prepare()
+        port_.open("Sixteen04", "Out");
+        worker_ = std::thread([this] { workerLoop(); });
+    }
+
+    // Built-in programs (the MPC's preset list). Values are plain, in parameter order; start from the defaults.
+    std::vector<float> defaults() const
+    {
+        std::vector<float> v((size_t)numParams());
+        for (int i = 0; i < numParams(); ++i) v[(size_t)i] = param(i).def;
+        return v;
+    }
+    void addPrograms()
+    {
+        addProgram("Init", defaults());          // plain: page 1, every step on the base note, Follow HOLD
+
+        // Public-domain classics. setNote: MIDI note -> fader value for the program's base / quantize range.
+        auto setNote = [](std::vector<float>& v, int g, int midi, int baseMidi, int range)
+        { v[kPitch0 + g] = (float)(midi - baseMidi) / (float)range; };
+        auto voice = [](std::vector<float>& v, int bus, int idx, float val)
+        {
+            // preset numbers are written in the old units (the sound they were made with): converted here (2026-12-06)
+            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::honestMs(val) : val;
+            v[kBusVoice0 + bus * kVP + idx] = idx == kIdxSustain ? sixteen04::sustainFader(val) : t;
+            if (idx >= kIdxAttack && idx <= kIdxRelease) v[kFEnv0 + bus * kFEP + (idx - kIdxAttack)] = t;   // filter env follows
+        };
+        auto sends = [&](std::vector<float>& v, int bus, float drv, float cho, float dly, float rev)
+        { voice(v, bus, kIdxSend1, drv); voice(v, bus, kIdxSend2, cho); voice(v, bus, kIdxSend3, dly); voice(v, bus, kIdxSend4, rev); };
+        auto rest = [](std::vector<float>& v, int g) { v[kCtlOn0 + g] = 1; v[kCtl0 + g] = 2; };
+        // Defaults (Eugene 2026-12-05): sends 0 %, returns 50 %. The classics keep the mix they had under the old
+        // defaults (every send 100 %, delay return 35 %, reverb 30 %): delay send 70 %, reverb send 60 % at return 50 %.
+        auto classicMix = [&](std::vector<float>& v) { for (int bus = 0; bus < kBuses; ++bus) sends(v, bus, 0, 0, 70, 60); };
+        {   // J. S. Bach, Prelude in C major BWV 846 (1722): the first four bars' broken chords over all 64 steps
+            // (the old Init's pattern, which was bar 1). Pages 1-4 chained, 1/16, base B2, 2 OCT. Best at 70-90 BPM.
+            std::vector<float> b = defaults();
+            b[kFollow] = 0; b[kQuant] = 2; b[kDiv] = 5;
+            for (int p = 0; p < kPages; ++p) { b[kPageUse0 + p] = 1; b[kPageBase0 + p] = 59 - kPageBaseLo; }
+            const int chords[4][5] = { { 60, 64, 67, 72, 76 },      // C        C E G C E
+                                       { 60, 62, 69, 74, 77 },      // Dm7/C    C D A D F
+                                       { 59, 62, 67, 74, 77 },      // G7/B     B D G D F
+                                       { 60, 64, 67, 72, 76 } };    // C
+            const int shape[8] = { 0, 1, 2, 3, 4, 2, 3, 4 };         // Bach's figure, twice per bar
+            for (int g = 0; g < kSteps; ++g) setNote(b, g, chords[g / 16][shape[g % 8]], 59, 24);
+            classicMix(b); addProgram("Prelude", b);
+        }
+        // "Mission" (original, for demos): a 5/4 spy-thriller ostinato. Base D2, 2 OCT; each line loops 10 steps (RESET
+        // on step 11). Page 1 = main line, bus 1, 1/8: bass, one 5/4 bar. Page 2 = LANE, bus 2, 1/4: lead with glide,
+        // two 5/4 bars over it. Best around 130-150 BPM.
+        std::vector<float> m = defaults();
+        for (int p = 0; p < kPages; ++p) m[kPageBase0 + p] = 50 - kPageBaseLo;   // D2 on every page
+        m[kQuant] = 2; m[kDiv] = 3;              // 2 OCT, 1/8
+        m[kPageLane0 + 1] = 1; m[kPageDiv0 + 1] = 2;              // page 2 a lane at 1/4 (lanes always play)
+        m[kGate] = 45; m[kFollow] = 0;
+        // semitones above D2; -1 = REST; accent / tie marks
+        const int bass[10] = { 0, 12, 0, 3, 0, 5, 0, 7, 6, 5 };
+        const bool bassAcc[10] = { true, false, false, false, false, true, false, false, false, false };
+        const int lead[10] = { 19, 22, 24, 24, 22, 21, 19, 18, 19, -1 };
+        const bool leadTie[10] = { false, false, false, true, false, false, false, false, false, false };
+        const bool leadAcc[10] = { true, false, false, false, false, false, true, false, false, false };
+        auto put = [&](int g, int semis, bool acc, bool tie, int busChoice)
+        {
+            if (semis < 0) { m[kCtlOn0 + g] = 1; m[kCtl0 + g] = 2; }                // REST
+            else m[kPitch0 + g] = (float)semis / 24.0f;
+            m[kPlay0 + g] = tie ? 0.0f : (acc ? 1.0f : 2.0f);
+            m[kBus0 + g] = (float)busChoice;                                       // 2 = bus 1, 1 = bus 2
+        };
+        for (int k = 0; k < 10; ++k) put(k, bass[k], bassAcc[k], false, 2);
+        for (int k = 0; k < 10; ++k) put(16 + k, lead[k], leadAcc[k], leadTie[k], 1);
+        for (int g : { 10, 26 }) { m[kCtlOn0 + g] = 1; m[kCtl0 + g] = 0; }        // RESET on step 11 of each page
+        classicMix(m); addProgram("Mission", m);
+
+        {   // J. Pachelbel, Canon in D (c. 1680): ground bass + first violin entry, two ALONE stages at 1/4.
+            // Range D2..F#5 needs Quantize FREE (5 octaves, base C1 = MIDI 36). Best at 60-80 BPM.
+            std::vector<float> c = defaults();
+            for (int p = 0; p < kPages; ++p) c[kPageBase0 + p] = 36 - kPageBaseLo;   // C1
+            c[kQuant] = 0; c[kGate] = 90; c[kFollow] = 0;
+            const int bass[8] = { 50, 45, 47, 42, 43, 38, 43, 45 };          // D3 A2 B2 F#2 G2 D2 G2 A2
+            const int violin[8] = { 78, 76, 74, 73, 71, 69, 71, 73 };        // F#5 E5 D5 C#5 B4 A4 B4 C#5
+            for (int k = 0; k < 8; ++k)
+            {
+                setNote(c, k, bass[k], 36, 60);       c[kBus0 + k] = 2;      // bus 1
+                setNote(c, 8 + k, violin[k], 36, 60); c[kBus0 + 8 + k] = 1;  // bus 2
+            }
+            for (int st = 0; st < 2; ++st) { c[kStandalone0 + st] = 1; c[kStageDiv0 + st] = 2; }   // both ALONE at 1/4
+            classicMix(c); addProgram("Canon", c);
+        }
+        {   // L. van Beethoven, Fuer Elise (1810), opening phrase as one 24-step line of 16ths over pages 1-2.
+            // Right hand on bus 1; the left-hand notes on the stage bus = bus 3 (sine). E3..E5 = 2 OCT from E3.
+            // Best at 90-110 BPM.
+            std::vector<float> e = defaults();
+            for (int p = 0; p < kPages; ++p) e[kPageBase0 + p] = 52 - kPageBaseLo;   // E3
+            e[kQuant] = 2; e[kDiv] = 5; e[kPageUse0 + 1] = 1; e[kGate] = 60; e[kFollow] = 0;   // pages 1 + 2 chained
+            //                      E5  D#5 E5  B4  D5  C5 | A4  E3  A3  C4  E4  A4 | B4  E3  G#3 E4  G#4 B4 | C5  E3  A3  E4  E5  D#5
+            const int notes[24] = { 76, 75, 76, 71, 74, 72,  69, 52, 57, 60, 64, 69,  71, 52, 56, 64, 68, 71,  72, 52, 57, 64, 76, 75 };
+            const bool left[24] = { 0,0,0,0,0,0, 0,1,1,0,0,0, 0,1,1,0,0,0, 0,1,1,0,0,0 };
+            for (int g = 0; g < 24; ++g) { setNote(e, g, notes[g], 52, 24); e[kBus0 + g] = left[g] ? 0.0f : 2.0f; }
+            for (int st = 0; st < 3; ++st) e[kStageBus0 + st] = 2;           // stage bus = bus 3
+            e[kCtlOn0 + 24] = 1; e[kCtl0 + 24] = 0;                           // RESET on step 25
+            classicMix(e); addProgram("Elise", e);
+        }
+        {   // E. Grieg, In the Hall of the Mountain King (Peer Gynt, 1875) - the showcase. Four parts, each with its own
+            // clock, voice and effects; B minor; every page LOCKed, Follow HOLD: a pad transposes the whole piece and each
+            // part stays in its register. Speed the MPC up while it plays for Grieg's accelerando. 100-150 BPM.
+            //   Pages 1-2  CHAIN, 1/8, bus 1: the theme (32 eighths = 4 bars). Plucked saw, 2-voice octave stack spread
+            //              wide, a little delay.
+            //   Page 3     LANE, 1/4, bus 3: the bass, 4 bars of quarters. Sine sub, dry.
+            //   Stage 7    ALONE, 1/2, bus 5: a PAD on the chord roots, each note TIEd over the next half (Eugene's idea):
+            //              B ~ | C# C | B ~ | D ~. Slow saws, 3-voice octave stack spread wide, chorus + reverb.
+            //   Stage 8    ALONE, 1/16, stage RND, bus 6: a sparkle of B D F# picked at random; 3-voice stack
+            //              (octaves), full spread, delay + reverb.
+            std::vector<float> k = defaults();
+            k[kFollow] = 1; k[kQuant] = 2; k[kDiv] = 3; k[kGate] = 55;
+            const int base[4] = { 59, 59, 35, 47 };                          // B2 theme, B0 bass, B1 stabs + sparkle
+            for (int p = 0; p < kPages; ++p) { k[kPageBase0 + p] = (float)(base[p] - kPageBaseLo); k[kPageLock0 + p] = 1; }
+            k[kPageUse0 + 0] = 1; k[kPageUse0 + 1] = 1;
+            // theme: 0 = tie (held), MIDI notes otherwise; accents on each bar's first note
+            //  | B  C# D  E  F# D  F#  ~ | E# C# E#  ~  E  C  E  ~ | B  C# D  E  F# D  F# B | A  F# D  F#  A  ~  ~  ~ |
+            const int theme[32] = { 59, 61, 62, 64, 66, 62, 66, 0,  65, 61, 65, 0, 64, 60, 64, 0,
+                                    59, 61, 62, 64, 66, 62, 66, 71, 69, 66, 62, 66, 69, 0, 0, 0 };
+            int last = 59;
+            for (int g = 0; g < 32; ++g)
+            {
+                const bool tie = theme[g] == 0; if (!tie) last = theme[g];
+                setNote(k, g, last, 59, 24);
+                k[kPlay0 + g] = tie ? 0.0f : (g % 8 == 0 ? 1.0f : 2.0f);
+                k[kBus0 + g] = 2;                                            // bus 1
+            }
+            // bass, quarters: | B F# B F# | C# G# C C | B F# B F# | D A F# F# |
+            const int bass[16] = { 35, 42, 35, 42, 37, 44, 36, 36, 35, 42, 35, 42, 38, 45, 42, 42 };
+            k[kPageLane0 + 2] = 1; k[kPageDiv0 + 2] = 2;                     // LANE at 1/4
+            for (int j = 0; j < 16; ++j)
+            {
+                setNote(k, 32 + j, bass[j], 35, 24); k[kBus0 + 32 + j] = 0;  // the stage bus...
+                k[kPlay0 + 32 + j] = j % 4 == 0 ? 1.0f : 2.0f;
+            }
+            k[kStageBus0 + 4] = 2; k[kStageBus0 + 5] = 2;                    // ...= bus 3
+            // pad (stage 7, steps 49-56), halves: B2 ~ C#3 C3 B2 ~ D3 ~   (0 = TIE: the note carries on)
+            const int pad[8] = { 59, 0, 61, 60, 59, 0, 62, 0 };
+            k[kStandalone0 + 6] = 1; k[kStageDiv0 + 6] = 1; k[kStageBus0 + 6] = 4;   // ALONE 1/2, bus 5
+            for (int j = 0, held = 59; j < 8; ++j)
+            {
+                const int g = 48 + j; k[kBus0 + g] = 0;
+                if (pad[j]) held = pad[j];
+                setNote(k, g, held, 47, 24); k[kPlay0 + g] = pad[j] ? 2.0f : 0.0f;
+            }
+            // sparkle (stage 8, steps 57-64), sixteenths, random among B2 D3 F#3 B3 (+ the stack's octaves)
+            const int spark[8] = { 59, 62, 66, 71, 59, 66, 62, 71 };
+            k[kStandalone0 + 7] = 1; k[kStageDiv0 + 7] = 5; k[kStageBus0 + 7] = 5; k[kStageRnd0 + 7] = 1;   // ALONE 1/16, bus 6
+            for (int j = 0; j < 8; ++j) { const int g = 56 + j; k[kBus0 + g] = 0; setNote(k, g, spark[j], 47, 24); }
+            // voices.  bus 1 theme: pluck, octave pair spread wide
+            voice(k, 0, kIdxCutoff, 58); voice(k, 0, kIdxDecay, 220); voice(k, 0, kIdxSustain, 35);
+            k[kStack0 + 0 * kSP + kStVoices] = 2; k[kStack0 + 0 * kSP + kStInterval] = 12; k[kStack0 + 0 * kSP + kStDetune] = 8;
+            k[kSpread0 + 0] = 70;
+            sends(k, 0, 0, 30, 35, 25);
+            // bus 3 bass: sine sub, dry, a touch of drive for grit
+            voice(k, 2, kIdxLevel, 90); sends(k, 2, 25, 0, 0, 0);
+            // bus 5 pad: slow saws, soft filter, held; 3 voices in octaves, detuned, spread wide
+            voice(k, 4, kIdxAttack, 350); voice(k, 4, kIdxDecay, 600); voice(k, 4, kIdxSustain, 90); voice(k, 4, kIdxRelease, 900);
+            voice(k, 4, kIdxCutoff, 48); voice(k, 4, kIdxRes, 10); voice(k, 4, kIdxEnvAmt, 15); voice(k, 4, kIdxLevel, 45);
+            k[kStack0 + 4 * kSP + kStVoices] = 3; k[kStack0 + 4 * kSP + kStInterval] = 12; k[kStack0 + 4 * kSP + kStDetune] = 25;
+            k[kSpread0 + 4] = 120;
+            sends(k, 4, 0, 60, 15, 70);
+            // bus 6 sparkle: triangle, quick, 3 voices in octaves, full spread, echoes
+            voice(k, 5, kIdxWave, 1); voice(k, 5, kIdxAttack, 1); voice(k, 5, kIdxDecay, 90); voice(k, 5, kIdxSustain, 0);
+            voice(k, 5, kIdxRelease, 120); voice(k, 5, kIdxCutoff, 80); voice(k, 5, kIdxLevel, 40);
+            k[kStack0 + 5 * kSP + kStVoices] = 3; k[kStack0 + 5 * kSP + kStInterval] = 12; k[kStack0 + 5 * kSP + kStDetune] = 15;
+            k[kSpread0 + 5] = 200;
+            sends(k, 5, 0, 40, 80, 60);
+            // effects: dotted-eighth delay, a medium hall, drive returned
+            k[kDlTime] = 2; k[kDlFb] = 45; k[kDlRet] = 40; k[kRvSize] = 70; k[kRvRet] = 35; k[kDrvRet] = 40; k[kChRet] = 30;
+            k[kVolume] *= 0.75f;                                              // four parts at once: headroom
+            addProgram("Mountain King", k);
+
+            // PATCHBAY MADNESS (Eugene 2026-12-05: the elaborate routing belongs in a showcase preset, not in INIT):
+            // Mountain King with cables. col(b, u) = bus b's block column u (0 AMP/VCA, 1 FENV/CUT, 2 LFO/SHAPE).
+            std::vector<float> z = k;
+            auto col = [](int b, int u) { return b / 4 * kCols + b % 4 * 3 + u; };
+            auto cable = [&](int out, int in, int colour, float depth) { z[kCable0 + in] = (float)out; z[kCableCol0 + in] = (float)colour; z[kDepth0 + in] = depth; };
+            voice(z, 4, kIdxWave, 3);                                             // the pad on a square ...
+            z[kLfo0 + 4 * kLP + kLfoShape] = 0; z[kLfo0 + 4 * kLP + kLfoSync] = 2;   // ... its width swept over 2 bars
+            cable(col(4, 2), col(4, 2), 8, 45.0f);                                // LFO 5 -> SHAPE 5 (PWM)
+            cable(47, 47, 2, 30.0f);                                              // BEAT -> REV SIZE: the room breathes
+            // three live jacks re-assigned (double tap a name) for the rest:
+            z[kInRole0 + 45] = (float)(kDPitch + 0);                              // IN 46: PITCH 1
+            z[kLfo0 + 0 * kLP + kLfoRate] = 5.5f;
+            cable(col(0, 2), 45, 9, 3.0f);                                        // LFO 1 -> PITCH 1: a little vibrato on the theme
+            z[kOutRole0 + 46] = 27.0f;                                            // OUT 47: RANDOM
+            cable(46, col(5, 1), 13, 40.0f);                                      // RANDOM -> CUT 6: the sparkle flickers
+            z[kOutRole0 + 45] = 64.0f + 2.0f;                                     // OUT 46: GATE 3 (the bass)
+            z[kInRole0 + 46] = (float)(kDLevel + 4);                              // IN 47: LEVEL 5
+            cable(45, 46, 0, -40.0f);                                             // GATE 3 -> LEVEL 5: the bass ducks the pad
+            addProgram("Patchbay Madness", z);
+        }
+    }
+
+    ~Sixteen04() override
+    {
+        quit_.store(true);
+        if (worker_.joinable()) worker_.join();
+    }
+
+    static mpc::PluginInfo makeInfo()
+    {
+        mpc::PluginInfo i;
+        i.name = "Sixteen04";
+        i.vendor = "esazhin";
+        i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
+        i.version = 180;                 // 0.1.8.0
+        i.isInstrument = true;
+        i.numInputs = 0;
+        i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
+        return i;
+    }
+
+    void prepare(double sampleRate, int maxBlock) override
+    {
+        sr_ = (float)sampleRate;
+        for (Voice& v : voices_)
+        {
+            v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate); v.filt.setSampleRate(sampleRate); v.filtR.setSampleRate(sampleRate);
+            for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
+        }
+        (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
+        drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
+    }
+    void reset() override
+    {
+        for (Voice& v : voices_) { v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); }
+        drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset();
+        for (int& o : voiceOwner_) o = kNoOwner;
+    }
+
+    void parameterChanged(int index, float plain) override
+    {
+        if (tlQuiet()) return;                                         // our own patch-state writes
+        if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches) { patchControl(index, plain); return; }
+        if (index == kStepBtn && plain >= 0.5f) stepReq_.store(true);
+        if (index == kResetBtn && plain >= 0.5f) resetReq_.store(true);
+        if (index == kFollow && plain < 0.5f) followBase_ = -1;      // Follow Off: back to the Base Note
+        int b = -1;                                                    // a bus's VOICE / STACK control moved
+        if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP) b = (index - kBusVoice0) / kVP;
+        else if (index >= kStack0 && index < kStack0 + kBuses * kSP) b = (index - kStack0) / kSP;
+        else if (index >= kSpread0 && index < kSpread0 + kBuses) b = index - kSpread0;
+        else if (index >= kFEnv0 && index < kFEnv0 + kBuses * kFEP) b = (index - kFEnv0) / kFEP;
+        if (b >= 0) touched_.fetch_or(1u << b);
+    }
+
+    bool formatValue(int index, float plain, std::string& out) override
+    {
+        if (index >= kInJack0 && index < kInJack0 + kJacks)
+        { const int c = getInt(kCable0 + index - kInJack0); out = c >= 0 ? "<" + colName(true, c) : ""; return true; }
+        if (index >= kOutRole0 && index < kOutRole0 + kJacks) { out = outRoleName((int)std::lround(plain)); return true; }
+        if (index >= kInRole0 && index < kInRole0 + kJacks) { out = inRoleName((int)std::lround(plain)); return true; }
+        if (index == kSelType || index == kSelItem)
+        {
+            const int j = getInt(kPatchSel); const bool o = j < kJacks;
+            const int role = o ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks);
+            out = index == kSelType ? (o ? kOutGroups : kInGroups)[roleGroup(o, role)].name : (o ? outRoleName(role) : inRoleName(role));
+            return true;
+        }
+        if (index >= kShape0 && index < kShape0 + kBuses)
+        {
+            static const char* what[6] = { "FOLD", "SKEW", "BEND", "PW", "PW", "COLOUR" };
+            const int b = index - kShape0, w = (int)std::lround(vset(b, kIdxWave));
+            const float pct = (w == 4) ? plain * 0.5f : plain;
+            char t[24]; std::snprintf(t, sizeof t, "%s %.0f %%", what[w < 0 ? 0 : (w > 5 ? 5 : w)], pct); out = t; return true;
+        }
+        if (index == kPatchMsg || index == kPatchInfo)
+        { std::lock_guard<std::mutex> lk(msgMu_); out = index == kPatchMsg ? patchMsg_ : patchInfo_; return true; }
+        if (index == kPatchSel) { const int j = (int)std::lround(plain); out = (j < kJacks ? "OUT  " : "IN  ") + colName(j < kJacks, j % kJacks); return true; }
+        if (index == kCable0 || (index > kCable0 && index < kCable0 + kJacks))
+        { const int c = (int)std::lround(plain); out = c >= 0 ? colName(true, c) : "-"; return true; }
+        if (index >= kPitch0 && index < kPitch0 + kSteps) { out = noteName(noteForValue(plain, base((index - kPitch0) / 16))); return true; }
+        if (index >= kStageShare0 && index < kStageShare0 + kStages)
+        {   // a stage can use up to 3 buses (BUS 1, BUS 2, its stage bus): list every shared one
+            const int m = (int)std::lround(plain); out.clear();
+            int count = 0; for (int b = 0; b < kBuses; ++b) count += m >> b & 1;
+            for (int b = 0; b < kBuses; ++b)
+                if (m >> b & 1) out += (out.empty() ? (count > 1 ? "SHARED " : "SHARED BUS ") : ", ") + std::to_string(b + 1);
+            return true;                                   // "SHARED BUS 1" / "SHARED 1, 2, 5" (fits after stage 8's MUTE)
+        }
+        if (index >= kPageRange0 && index < kPageRange0 + kPages)
+        {
+            const int lo = base(index - kPageRange0), hi = std::min(127, lo + rangeSemis());
+            out = noteName(std::max(0, lo)) + "-" + noteName(hi); return true;
+        }
+        if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && (index - kBusVoice0) % kVP == kIdxCutoff)
+        {
+            const float hz = cutoffHz(plain); char b[16];
+            if (hz >= 1000.0f) std::snprintf(b, sizeof b, "%.1f kHz", hz / 1000.0f); else std::snprintf(b, sizeof b, "%.0f Hz", hz);
+            out = b; return true;
+        }
+        if (index >= kPlayhead0 && index < kPlayhead0 + kStages)
+        { int s = (int)std::lround(plain); out = s ? "Step " + std::to_string((index - kPlayhead0) * 8 + s) : "-"; return true; }
+        if (index == kDiagXport || index == kDiagSteps)
+        {
+            std::lock_guard<std::mutex> lk(diagMu_);
+            out = index == kDiagXport ? diagXport_ : diagSteps_;
+            return true;
+        }
+        return false;
+    }
+
+    void process(mpc::ProcessContext& ctx) override
+    {
+        {   // exactly one bus touched since the last block = the user is editing it (a preset / state load touches all)
+            const unsigned m = touched_.exchange(0u);
+            if (m && !(m & (m - 1))) { int b = 0; while (!(m >> b & 1u)) ++b; editBus_ = b; }
+        }
+        const int n = ctx.numFrames;
+        const mpc::Transport& t = ctx.transport;
+        const long long nowUs = (long long)std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (lastCallUs_ > 0)
+        {
+            const int callUs = (int)(nowUs - lastCallUs_);
+            if (callUs > wCallMaxUs_.load(std::memory_order_relaxed)) wCallMaxUs_.store(callUs, std::memory_order_relaxed);
+        }
+        lastCallUs_ = nowUs;
+        dBlockUs_.store((int)((long long)n * 1000000 / (long long)sr_), std::memory_order_relaxed);
+
+        // Pads / keys on the plugin's track.
+        for (int i = 0; i < ctx.numMidiEvents; ++i)
+        {
+            const mpc::MidiEvent& e = ctx.midi[i];
+            if (e.isAllNotesOff()) { clearHeld(); allLinesOff(); trace('A', 0, 0); continue; }   // MPC panic / stop
+            if (e.isNoteOff())
+            {
+                // Echo of our own note-off, or the key coming up? An echo arrives shortly after WE ended that pitch.
+                // (Live III 2026-12-05: a key-up taken for an echo left the key "held" and Follow = Gate free-ran with
+                // the MPC stopped, fed by its own echoes.) If a key-up is misread here, the real echo comes moments
+                // later and releases the key, so a key can never stay stuck.
+                const int nt = e.note() & 127;
+                const bool recentOff = sentOffAt_[nt] >= 0 && frames_ - sentOffAt_[nt] <= echoWindow();
+                if (echoOffs_[nt] && (!held_[nt] || recentOff)) { --echoOffs_[nt]; trace('e', nt, 0); continue; }   // the echo's note-off
+                if (held_[nt] && --held_[nt] == 0 && --heldCount_ == 0) { pressure_ = 0.0f; if (getInt(kFollow) == 2) allLinesOff(); }   // presses - releases
+                trace('r', nt, 0);
+                if (padNote_ == e.note())
+                {
+                    if (voiceOwner_[padVoice_] == kPadOwner) { voices_[padVoice_].env.noteOff(); voices_[padVoice_].fenv.noteOff(); voiceOwner_[padVoice_] = kNoOwner; }
+                    padNote_ = -1; dCuts_.fetch_add(1);
+                }
+                continue;
+            }
+            if (e.isAftertouch()) { pressure_ = (float)e.data[1] / 127.0f; continue; }          // PRESSURE jack
+            if (e.status() == 0xA0) { pressure_ = (float)e.data[2] / 127.0f; continue; }        // poly pressure
+            if (!e.isNoteOn()) continue;
+            if (isEcho(e.note(), e.velocity())) { dEchoes_.fetch_add(1); trace('E', e.note(), e.velocity()); continue; }   // our own note back
+            dPadIn_.fetch_add(1);
+            padCv_ = (float)(e.note() - 60) / 12.0f; padVel_ = (float)e.velocity() / 127.0f;     // PAD NOTE / PAD VEL jacks
+            if (held_[e.note() & 127]++ == 0) ++heldCount_;     // a count per key: an unrecognised echo of a held key is a second press
+            trace('P', e.note(), e.velocity());
+            if (getInt(kFollow) >= 1) followBase_ = e.note();                  // Hold / Gate: the sequence moves there
+            else if (getBool(kVoice))                                          // Follow = Off: play the Pad Bus voice
+            { padVoice_ = getInt(kPadBus) >= kBuses ? editBus_ : getInt(kPadBus); voiceOn(padVoice_, e.note(), e.velocity()); voiceOwner_[padVoice_] = kPadOwner; padNote_ = e.note(); }
+        }
+
+        plan();                                                                // which line each step is on (cheap)
+        if (resetReq_.exchange(false))
+        {
+            for (int l = 0; l < kLines; ++l) { lines_[l].order.restart(); setPos(l, -1); }
+            if (!(t.valid && t.playing)) { clearHeld(); allLinesOff(); }       // RESET while stopped also stops a Gate free-run
+        }
+        if (stepReq_.exchange(false))                                          // manual step holds until the next one
+            for (int l = 0; l < kLines; ++l) if (plan_.active[l]) { lineOff(l); doStep(l); lines_[l].offPpq = 1e30; }
+
+        // Follow = Gate: sounds only while a key is held; with the MPC stopped, holding a key runs the lines on the
+        // plugin's own clock at the MPC tempo, from their first steps (like an arpeggiator).
+        const bool hostPlaying = t.valid && t.playing;
+        if (hostWasPlaying_ && !hostPlaying) clearHeld();                       // MPC stopped: no key counts as held
+        hostWasPlaying_ = hostPlaying;
+        const bool gateMode = getInt(kFollow) == 2;
+        const bool freeRun = gateMode && heldCount_ > 0 && !(t.valid && t.playing);
+        const bool playing = (t.valid && t.playing) || freeRun;
+        if (freeRun && !wasPlaying_) { ppq_ = 0.0; lastBlk_ = 0.0; }
+        dValid_.store(t.valid); dPlaying_.store(t.playing); dPpqValid_.store(t.ppqValid);
+        dHostPpq_.store(t.ppqPos); dBpm_.store(t.bpm);
+        if (t.valid && t.bpm > 1.0) bpm_ = t.bpm;
+        if (playing)
+        {
+            const double blk = (double)n * (t.bpm > 1.0 ? t.bpm : 120.0) / (60.0 * (double)sr_);
+            // Song position (community docs/MIDI_TIMING.md): ppqPos jitters, steps back a little on tempo changes and
+            // sometimes repeats a value. So each line plays its boundaries in (sentTo, ppq] once (a high-water mark);
+            // only a jump back of more than a beat is a loop; a host position frozen for 4+ blocks is replaced by our own count.
+            double ppq = (t.ppqValid && !freeRun) ? t.ppqPos : ppq_ + lastBlk_;
+            if (!wasPlaying_)
+            {
+                for (int l = 0; l < kLines; ++l)                                     // every line starts on this downbeat
+                { Line& L = lines_[l]; L.order.restart(); setPos(l, -1); L.sentTo = ppq - 1e-9; L.wasActive = plan_.active[l]; }
+                hw_ = ppq; frozen_ = 0; lastStepFrame_ = -1; lastStepUs_ = 0; dGapMin_.store(0); dGapMax_.store(0);
+            }
+            else
+            {
+                if (freeRun) { }
+                else if (t.ppqValid && std::fabs(t.ppqPos - lastHostPpq_) < 1e-9) { if (++frozen_ >= 4) ppq = ppq_ + lastBlk_; }
+                else { frozen_ = 0; dHostMoves_.fetch_add(1); }
+                if (ppq < hw_ - 1.0)                                                // looped (or located backwards)
+                {
+                    // A boundary plays at the first block start at or after it (never early), so the loop's downbeat
+                    // plays after the jump, as the first step (Live III 2026-12-04: early = double step 1 + slip).
+                    for (int l = 0; l < kLines; ++l)
+                    {
+                        Line& L = lines_[l];
+                        L.offPpq -= hw_ - ppq;                                      // the sounding note ends on time
+                        if (getInt(kLoopSync) == 1) { L.order.restart(); setPos(l, -1); }
+                        const double len = lineLen(l), b = std::floor(ppq / len + 1e-9) * len;
+                        L.sentTo = (ppq - b < blk) ? b - 1e-9 : ppq;
+                    }
+                    hw_ = ppq;
+                    dLoops_.fetch_add(1);
+                }
+                else if (ppq > hw_ + 1.0)                                           // located forwards
+                    for (int l = 0; l < kLines; ++l) { lines_[l].sentTo = ppq - 1e-9; lines_[l].offPpq = ppq; }
+            }
+            if (ppq > hw_) hw_ = ppq;
+            lastHostPpq_ = t.ppqPos; lastBlk_ = blk; ppq_ = ppq;
+            renderPpq_ = ppq;
+            dOwnPpq_.store(ppq);
+            int timed = -1;                                                         // the line the gap diagnostics follow
+            for (int l = 0; l < kLines; ++l)
+            {
+                Line& L = lines_[l];
+                if (!plan_.active[l])
+                {
+                    if (L.wasActive) { lineOff(l); setPos(l, -1); L.wasActive = false; }
+                    continue;
+                }
+                if (!L.wasActive) { L.order.restart(); setPos(l, -1); L.sentTo = ppq; L.wasActive = true; }   // joins at its next boundary
+                if (timed < 0) timed = l;
+                const double len = lineLen(l);
+                if (ppq >= L.sentTo)
+                {
+                    const long long k = (long long)std::floor(ppq / len + 1e-9);
+                    if ((double)k * len > L.sentTo)                                 // a boundary in (sentTo, ppq]
+                    {
+                        if (l == timed) noteGap(nowUs);
+                        doStep(l);
+                        L.offPpq = (double)k * len + len * (double)gatePct() / 100.0;
+                    }
+                    L.sentTo = ppq;
+                    if ((double)k * len > L.sentTo) L.sentTo = (double)k * len;     // ppq a hair below the boundary it just played
+                }
+                if (L.note >= 0 && ppq + blk >= L.offPpq && !tieNext(l)) lineOff(l);
+            }
+        }
+        else if (wasPlaying_) { allLinesOff(); for (int l = 0; l < kLines; ++l) setPos(l, -1); }
+        wasPlaying_ = playing;
+
+        renderPlaying_ = playing;
+        barBeats_ = (t.valid && t.timeSigDenominator > 0) ? (double)t.timeSigNumerator * 4.0 / (double)t.timeSigDenominator : 4.0;
+        renderVoice(ctx);
+        frames_ += n;
+    }
+
+private:
+    static constexpr int kNoOwner = -1, kPadOwner = -2;
+    struct Line
+    {
+        sixteen01::StepOrder order;
+        int pos = -1, note = -1, chan = 0, voice = -1;
+        unsigned steps = 0;                                   // boundaries played (tests, diagnostics)
+        double offPpq = 0.0, sentTo = 0.0;
+        bool wasActive = false;
+    };
+
+    // --- step logic (same rules as the HTML mockup) -------------------------
+    int ctl(int i) const { return getBool(kCtlOn0 + i) ? 2 - getInt(kCtl0 + i) : -1; }   // -1 none, 0 rest, 1 skip, 2 reset
+    int busLine(int i) const { return 2 - getInt(kBus0 + i); }                           // 0 bus 1, 1 bus 2, 2 stage bus
+    int playMode(int i) const { return 2 - getInt(kPlay0 + i); }                         // 0 play, 1 accent, 2 tie
+    bool muted(int i) const { return getBool(kPageMute0 + i / 16) || getBool(kStageMute0 + i / 8); }   // runs, silent
+    int busOf(int i) const { int l = busLine(i); return l == 0 ? 1 : l == 1 ? 2 : getInt(kStageBus0 + i / 8) + 1; }
+    // Each page has its own BASE NOTE (bass on one page, lead on another). Follow transposes every page together by
+    // how far the key is from C3 (60): with all pages at C3 that is the old "the sequence starts on the key".
+    // Follow (Eugene 2026-12-05): an unlocked page's base becomes the key pressed; a LOCKed page keeps its register. The key's note moves by whole octaves to the one copy in
+    // the octave from the page's BASE NOTE up (bass based A0: C2 -> C1; a part based A2: C3 stays C3).
+    int base(int page) const
+    {
+        const int f = followBase_.load(std::memory_order_relaxed), own = getInt(kPageBase0 + page) + kPageBaseLo;
+        if (f < 0) return own;
+        if (getBool(kPageLock0 + page)) return own + ((f - own) % 12 + 12) % 12;
+        return f;                                          // unlocked: the page starts on the key (Eugene 2026-12-05)
+    }
+    int rangeSemis() const { return getInt(kQuant) == 0 ? 60 : getInt(kQuant) == 1 ? 12 : 24; }
+    int noteForValue(float v, int b) const
+    {
+        const int semis = getInt(kQuant) == 0 ? 60 : getInt(kQuant) == 1 ? 12 : 24;
+        int note = b + (int)std::lround(v * (float)semis);
+        return note < 0 ? 0 : (note > 127 ? 127 : note);
+    }
+    void plan()
+    {
+        bool lane[kPages], alone[kStages];
+        for (int p = 0; p < kPages; ++p) lane[p] = getInt(kPageLane0 + p) == 1;
+        for (int s = 0; s < kStages; ++s) alone[s] = getBool(kStandalone0 + s);
+        bool use[kPages];
+        for (int p = 0; p < kPages; ++p) use[p] = getBool(kPageUse0 + p);
+        plan_ = sixteen04::planLines(use, lane, alone);
+        // A step that just moved to another line (a stage made standalone, a page made a lane) is no longer this
+        // line's: let go of it without touching the LED, unless no line now has a step in that stage.
+        for (int l = 0; l < kLines; ++l)
+        {
+            Line& L = lines_[l];
+            if (L.pos < 0 || plan_.lineOf[L.pos] == l) continue;
+            const int st = L.pos / 8;
+            L.pos = -1;
+            bool shared = false;
+            for (int m = 0; m < kLines; ++m) shared |= lines_[m].pos >= 0 && lines_[m].pos / 8 == st;
+            if (!shared) phOut_[st].store(0, std::memory_order_relaxed);
+        }
+    }
+    // A line's settings: main = global ORDER / STEP LENGTH; a LANE page = its own; a standalone stage = its own
+    // LENGTH and the ORDER of the line it left.
+    int lineDir(int l) const
+    {
+        if (l >= 1 + kPages) l = plan_.parentOf[l];
+        return l == 0 ? getInt(kOrder) : getInt(kPageOrder0 + (l - 1));
+    }
+    double lineLen(int l) const
+    {
+        const int d = l == 0 ? getInt(kDiv) : (l <= kPages ? getInt(kPageDiv0 + l - 1) : getInt(kStageDiv0 + l - 1 - kPages));
+        return kDivBeats[d < 0 ? 0 : (d > 7 ? 7 : d)];
+    }
+    // Step order lives in step_order.h; a line sees the steps of other lines as SKIP.
+    void syncOrder(int l)
+    {
+        sixteen01::StepOrder& o = lines_[l].order;
+        o.n = kSteps;
+        for (int i = 0; i < kSteps; ++i) o.ctl[i] = plan_.lineOf[i] == l ? ctl(i) : sixteen01::kSkip;
+        o.dir = lineDir(l);
+        for (int s = 0; s < kStages; ++s) o.stageRnd[s] = getBool(kStageRnd0 + s);
+    }
+    // Will the coming step TIE the current note? Only when no randomness decides it.
+    bool tieNext(int l)
+    {
+        if (lines_[l].note < 0) return false;
+        syncOrder(l);
+        if (!lines_[l].order.nextIsPredictable()) return false;
+        const int nx = lines_[l].order.peekCursor();
+        return nx >= 0 && playMode(nx) == 2 && ctl(nx) != 0 && !muted(nx);
+    }
+    // Which buses each stage shares with ANOTHER part (line): a bit mask, bit b = bus b+1. One voice per bus: two parts on a bus cut each other
+    // off (Eugene 2026-12-05: TIEd pad notes on the theme's bus "stop instead of tie"). Counts only steps that can
+    // sound: in the plan, before the line's first RESET, not SKIP / REST, not muted. Pure: params in, nothing changed.
+    void sharedBuses(int out[kStages]) const
+    {
+        bool lane[kPages], alone[kStages], use[kPages];
+        for (int p = 0; p < kPages; ++p) { lane[p] = getInt(kPageLane0 + p) == 1; use[p] = getBool(kPageUse0 + p); }
+        for (int st = 0; st < kStages; ++st) alone[st] = getBool(kStandalone0 + st);
+        const sixteen04::LinePlan pl = sixteen04::planLines(use, lane, alone);
+        unsigned lineBuses[kLines] = {}; int stepBus[kSteps];
+        for (int l = 0; l < kLines; ++l)
+        {
+            bool ended = false;
+            for (int i = 0; i < kSteps; ++i)
+            {
+                if (l == 0) stepBus[i] = -1;
+                if (pl.lineOf[i] != l || ended) continue;
+                const int c = ctl(i);
+                if (c == 2) { ended = true; continue; }          // RESET: the rest of this line never plays
+                if (c == 0 || c == 1 || muted(i)) continue;
+                const int b = busOf(i) - 1;
+                stepBus[i] = b; lineBuses[l] |= 1u << b;
+            }
+        }
+        for (int st = 0; st < kStages; ++st)
+        {
+            out[st] = 0;
+            for (int i = st * 8; i < st * 8 + 8; ++i)
+            {
+                if (stepBus[i] < 0) continue;
+                for (int l = 0; l < kLines; ++l)
+                    if (l != pl.lineOf[i] && (lineBuses[l] >> stepBus[i] & 1u)) { out[st] |= 1 << stepBus[i]; break; }
+            }
+        }
+    }
+    uint32_t rnd() { rng_ ^= rng_ << 13; rng_ ^= rng_ >> 17; rng_ ^= rng_ << 5; return rng_; }
+    int humanized(int vel)
+    {
+        const float h = std::min(1.0f, std::max(0.0f, get(kHumanize) / 100.0f + noteMod(kDHuman)));   // + HUMANIZE jack
+        if (h <= 0.0f) return vel;
+        const float r = (float)(rnd() & 0xFFFF) / 65535.0f * 2.0f - 1.0f;      // -1..1
+        const int v = (int)std::lround((float)vel + r * h * 63.0f);           // 100 % = +-63
+        return v < 1 ? 1 : (v > 127 ? 127 : v);
+    }
+    // The sounding step of line l (its stage's playhead LED).
+    void setPos(int l, int pos)
+    {
+        Line& L = lines_[l];
+        if (L.pos >= 0 && (pos < 0 || pos / 8 != L.pos / 8)) phOut_[L.pos / 8].store(0, std::memory_order_relaxed);
+        L.pos = pos;
+        if (pos >= 0) phOut_[pos / 8].store(pos % 8 + 1, std::memory_order_relaxed);
+    }
+    void noteGap(long long nowUs)
+    {
+        dSteps_.fetch_add(1);
+        if (lastStepFrame_ >= 0)
+        {
+            const int ms = (int)((frames_ - lastStepFrame_) * 1000 / (long long)sr_);
+            if (dGapMin_.load() == 0 || ms < dGapMin_.load()) dGapMin_.store(ms);
+            if (ms > dGapMax_.load()) dGapMax_.store(ms);
+        }
+        lastStepFrame_ = frames_;
+        if (lastStepUs_ > 0)
+        {
+            const int ms = (int)((nowUs - lastStepUs_) / 1000);
+            if (ms < wGapMin_.load(std::memory_order_relaxed)) wGapMin_.store(ms, std::memory_order_relaxed);
+            if (ms > wGapMax_.load(std::memory_order_relaxed)) wGapMax_.store(ms, std::memory_order_relaxed);
+        }
+        lastStepUs_ = nowUs;
+    }
+
+    void doStep(int l)
+    {
+        Line& L = lines_[l];
+        ++L.steps;
+        syncOrder(l);
+        const int pos = L.order.next();
+        setPos(l, pos);
+        if (pos < 0) { lineOff(l); return; }                   // nothing playable (all SKIP, or RESET first)
+        if (getInt(kFollow) == 2 && heldCount_ == 0) { lineOff(l); return; }   // Gate: no key held, no note
+        const int c = ctl(pos);
+        const int pm = playMode(pos);
+        if (c == 0 || muted(pos)) { lineOff(l); return; }      // REST, or a muted page / stage: silent step
+        if (pm == 2 && L.note >= 0) return;                    // TIE: the previous note carries on
+        lineOff(l);
+        const int note = std::min(127, std::max(0, noteForValue(get(kPitch0 + pos), base(pos / 16)) + (int)std::lround(noteMod(kDTransp) * 12.0f)));
+        const int vel = humanized(pm == 1 ? getInt(kAccent) : getInt(kVelocity));
+        const int vb = busOf(pos) - 1;
+        if (getBool(kPort)) { portNote(true, vb, note, vel); rememberSent(note, vel); }
+        L.note = note; L.chan = vb;
+        if (getBool(kVoice) && vset(vb, kIdxBusVoice) >= 0.5f) { voiceOn(vb, note, vel, pm == 1); voiceOwner_[vb] = l; L.voice = vb; }
+    }
+    // If the plugin's track listens to all MIDI inputs it also hears "Sixteen04 Out". A note-on with the
+    // pitch AND velocity of a note we sent in the last 600 ms is that echo: ignore it (else Follow climbs
+    // octaves and the echo's note-off cuts the voice). Each sent note excuses ONE echo, so a pad pressed on
+    // a note the pattern also plays still counts (2026-12-04: Follow ignored the 5th, which the pattern
+    // plays). The MPC hands every note to the plugin on channel 1, so channel can't tell them apart.
+    void rememberSent(int note, int vel) { sent_[sentHead_ & 31] = { note, vel, frames_, frames_ }; ++sentHead_; }
+    bool isEcho(int note, int vel)
+    {
+        // Long window only while echoes are actually arriving (track input = All); with the input on pads
+        // only, nothing comes back, and a pad on the same note/velocity just after a step must still count.
+        const long long window = echoWindow();
+        for (Sent& x : sent_)
+            if (x.note == note && x.vel == vel && x.at >= 0 && frames_ - x.at <= window)
+            {
+                x.at = -1;                                   // used up
+                lastEcho_ = frames_;
+                if (echoOffs_[note & 127] < 8) ++echoOffs_[note & 127];   // its note-off is an echo too
+                return true;
+            }
+        // With the MPC stopped, only Follow = Gate's free-run makes notes: anything matching one we sent in the
+        // last second is its echo, even beyond the window - so the free-run can never feed itself.
+        if (!hostWasPlaying_)
+            for (Sent& x : sent_)
+                if (x.note == note && x.vel == vel && x.when >= 0 && frames_ - x.when <= (long long)sr_)
+                {
+                    lastEcho_ = frames_;
+                    if (echoOffs_[note & 127] < 8) ++echoOffs_[note & 127];
+                    return true;
+                }
+        return false;
+    }
+
+    void lineOff(int l)
+    {
+        Line& L = lines_[l];
+        if (L.note >= 0) { portNote(false, L.chan, L.note, 0); if (getBool(kPort)) sentOffAt_[L.note & 127] = frames_; }
+        L.note = -1;
+        if (L.voice >= 0 && voiceOwner_[L.voice] == l) { voices_[L.voice].env.noteOff(); voices_[L.voice].fenv.noteOff(); voiceOwner_[L.voice] = kNoOwner; }
+        L.voice = -1;
+    }
+    void allLinesOff() { for (int l = 0; l < kLines; ++l) lineOff(l); }
+    // Every note to the ALSA port goes through here (tests watch it to play the MPC's echo back).
+    void portNote(bool on, int ch, int note, int vel) { port_.note(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
+    // How late an echo may arrive: long only while echoes are actually arriving (track input = All).
+    long long echoWindow() const
+    {
+        const bool echoing = lastEcho_ >= 0 && frames_ - lastEcho_ < (long long)(2.0f * sr_);
+        // A full second: an echo taken for a key press makes Follow chase the sequence's own notes and holds Gate
+        // open (Live III 2026-12-05). Only a pad with the exact pitch AND velocity of a note we sent < 1 s ago is
+        // mistaken for its echo, and each sent note excuses one echo only.
+        (void)echoing;
+        return (long long)sr_;
+    }
+    void clearHeld() { for (auto& h : held_) h = 0; heldCount_ = 0; }
+    // MIDI-in trace for the log: P key press, r key release, E echo note-on, e echo note-off, A all-notes-off.
+    // Audio thread writes a ring; the worker reads it (a torn entry only garbles one log line).
+    struct Ev { char kind; unsigned char note, vel, held; long long frame; };
+    void trace(char kind, int note, int vel)
+    { evs_[evHead_ & 63] = { kind, (unsigned char)note, (unsigned char)vel, (unsigned char)std::min(heldCount_, 255), frames_ }; evHead_.fetch_add(1); }
+
+    // --- built-in voices: one per bus ---------------------------------------------
+    struct Voice
+    {
+        sixteen04::Env env, fenv; sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; mpc::dsp::SVF filt; mpc::dsp::WhiteNoise noise;
+        float cur = 60.0f, target = 60.0f, vel = 0.8f;
+        bool accent = false;
+        mpc::dsp::Biquad eqLo, eqHi;
+        mpc::dsp::SVF filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
+    };
+    float vset(int b, int k) const { return get(kBusVoice0 + b * kVP + k); }   // bus b's voice setting k (plain)
+
+    // Mono per bus: a new note retriggers that bus's ADSR from its current level; glide slides the pitch.
+    void voiceOn(int b, int note, int vel, bool accent = false)
+    {
+        Voice& v = voices_[b];
+        v.target = (float)note;
+        if (vset(b, kIdxGlide) <= 0.0f || !v.env.isActive()) v.cur = v.target;
+        v.vel = (float)vel / 127.0f;
+        v.accent = accent;
+        // a fresh note (Eugene 2026-12-06: "avoid cancellations"): wave A and wave B of a voice always share a phase
+        // (BLEND is a crossfade, never a comb). Without DETUNE every voice starts together - INTERVAL stacks line up
+        // like one instrument; with DETUNE they start spread (no loud burst at the start: they drift anyway).
+        if (!v.env.isActive())
+        {
+            const bool together = get(kStack0 + b * kSP + kStDetune) < 0.5f;
+            for (int k = 0; k < kMaxStack; ++k)
+            { const float ph = together ? 0.0f : std::fmod(0.618f * (float)k, 1.0f); v.osc[k].resetPhase(ph); v.oscB[k].resetPhase(ph); }
+        }
+        v.env.noteOn(); v.fenv.noteOn();
+        if (getBool(kLfo0 + b * kLP + kLfoRetrig)) { lfoPh_[b] = 0.0; lfoSh_[b] = rndBi(); }
+    }
+    // Audio: zero the outputs, then render in chunks (the send buffers hold kChunk frames).
+    void renderVoice(mpc::ProcessContext& ctx)
+    {
+        for (int c = 0; c < ctx.numOutputs; ++c) if (float* o = ctx.outputs[c]) for (int i = 0; i < ctx.numFrames; ++i) o[i] = 0.0f;
+        for (int off = 0; off < ctx.numFrames; off += kChunk) renderChunk(ctx, off, std::min(kChunk, ctx.numFrames - off));
+    }
+    void renderChunk(mpc::ProcessContext& ctx, int off, int n)
+    {
+        // output channel c from this chunk's first frame, or nullptr if the host gave none
+        auto out = [&](int c) -> float* { return c < ctx.numOutputs && ctx.outputs[c] ? ctx.outputs[c] + off : nullptr; };
+        const float vol = get(kVolume);
+        const bool separate = getInt(kOutMode) == 1;
+        const bool internal = getInt(kFxMode) == 0;               // sends feed the built-in effects, not pairs 9-12
+        if (internal) for (auto& sb : send_) std::fill(sb.begin(), sb.begin() + n, 0.0f);
+        // PATCH: every source for this chunk (the envelopes run here, so any bus's envelope can feed any IN), then
+        // what feeds each IN. Untouched, VCA b = AMP ENV b and CUTOFF b = FILTER ENV b: the voice as before.
+        bool wasOn[kBuses][2];
+        for (int b = 0; b < kBuses; ++b) { wasOn[b][0] = voices_[b].env.isActive(); wasOn[b][1] = voices_[b].fenv.isActive(); }
+        Routes& R = routes_; buildRoutes(R);
+        computeSources(off, n);
+        auto srcLive = [&](int s) { return s < 16 ? wasOn[s / 2][s % 2] : true; };   // non-envelopes run free
+        auto sum = [&](int d, int i) { float a = 0.0f; for (int q = 0; q < R.n[d]; ++q) a += src_[R.src[d][q]][i] * R.dep[d][q]; return a; };
+        float volMod[kChunk];
+        for (int i = 0; i < n; ++i) volMod[i] = R.n[kDVolume] ? std::min(2.0f, std::max(0.0f, 1.0f + sum(kDVolume, i))) : 1.0f;
+        for (int b = 0; b < kBuses; ++b)
+        {
+            Voice& v = voices_[b];
+            // Like a semi-modular: VCA and CUTOFF keep their own envelope behind the jack until something actually
+            // arrives (a cable, or a normal switched to N / H). So the all-T INIT sounds like the plain voice.
+            const bool vcaJack = R.n[kDVca + b] > 0, cutJack = R.n[kDCut + b] > 0;
+            bool live = !vcaJack ? wasOn[b][0] : false;
+            for (int q = 0; vcaJack && q < R.n[kDVca + b]; ++q) live = live || srcLive(R.src[kDVca + b][q]);
+            if (!live) continue;                                  // VCA closed: silent voices cost nothing
+            const float* ownAmp = src_[2 * b]; const float* ownFe = src_[2 * b + 1];
+            const float shapeKnob = get(kShape0 + b) / 100.0f;
+            float p[kVP]; for (int k = 0; k < kVP; ++k) p[k] = vset(b, k);
+            auto st = [&](int k) { return get(kStack0 + b * kSP + k); };
+            const float detune = st(kStDetune), interval = std::round(st(kStInterval));
+            // VOICES on one pitch (no DETUNE, no INTERVAL) are copies: render one (2026-12-06: they combed, up to -17 dB)
+            const int nv = detune < 0.5f && interval == 0.0f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
+            const float blend = st(kStBlend) / 100.0f;
+            const int wave = (int)std::lround(p[kIdxWave]), waveB = (int)std::lround(st(kStBlendWave));
+            const bool noiseA = wave == 5, noiseB = waveB == 5, useB = blend > 0.001f;
+            const float wA = 1.0f - blend, wB = blend, stackGain = 1.0f / std::sqrt((float)nv);
+            float offs[kMaxStack];                        // each voice's pitch offset in semitones
+            // stereo: equal-power pan per voice, scaled so a centred voice gives 1 / 1 (= the old mono level)
+            const float spreadS = get(kSpread0 + b) / 100.0f;
+            const bool stereo = nv > 1 && spreadS > 0.001f;
+            float gL[kMaxStack], gR[kMaxStack];
+            for (int k = 0; k < nv; ++k)
+            {
+                const float th = (stackPan(k, nv, spreadS) + 1.0f) * 0.78539816f;
+                gL[k] = 1.41421356f * std::cos(th); gR[k] = 1.41421356f * std::sin(th);
+            }
+            for (int k = 0; k < nv; ++k)
+            {
+                const float spread = nv > 1 ? ((float)k / (float)(nv - 1)) * 2.0f - 1.0f : 0.0f;   // -1 .. +1
+                offs[k] = (float)k * interval + spread * detune * 0.005f;                          // DETUNE = total cents
+            }
+            const float glideK = p[kIdxGlide] <= 0.0f ? 1.0f : 1.0f - std::exp(-1.0f / (p[kIdxGlide] * 0.001f * sr_));
+            const float cutoff = cutoffHz(p[kIdxCutoff]), resKnob = p[kIdxRes] / 100.0f, envAmt = p[kIdxEnvAmt] / 100.0f;
+            float shapeNow = shapeKnob, levelNow = 1.0f;
+            const float keyTrack = p[kIdxKeyTrk] / 100.0f, velFilt = p[kIdxVelFilt] / 100.0f;
+            // ACCENT (303-style): louder, and the envelope opens the filter further (a sweep on every accent)
+            const float acc = v.accent ? p[kIdxAccent] / 100.0f : 0.0f;
+            const float gain = (0.25f + 0.75f * std::pow(v.vel, 1.3f)) * (1.0f + 0.9f * acc) * (p[kIdxLevel] / 100.0f) * vol * 0.5f;
+            const int mode = (int)std::lround(p[kIdxMode]);
+            const mpc::dsp::SVF::Mode fmode = mode == 1 ? mpc::dsp::SVF::Mode::Bandpass : mode == 2 ? mpc::dsp::SVF::Mode::Highpass
+                                                                                         : mpc::dsp::SVF::Mode::Lowpass;
+            v.filt.setDrive(1.0f + 9.0f * p[kIdxDrive] / 100.0f); v.filtR.setDrive(1.0f + 9.0f * p[kIdxDrive] / 100.0f);
+            const bool eq = std::fabs(p[kIdxEqLow]) > 0.05f || std::fabs(p[kIdxEqHigh]) > 0.05f;
+            if (eq)
+            {
+                v.eqLo.setCoeffs(mpc::dsp::BiquadCoeffs::lowShelf(sr_, 200.0f, 0.7071f, p[kIdxEqLow]));
+                v.eqHi.setCoeffs(mpc::dsp::BiquadCoeffs::highShelf(sr_, 4000.0f, 0.7071f, p[kIdxEqHigh]));
+                v.eqLoR.setCoeffs(mpc::dsp::BiquadCoeffs::lowShelf(sr_, 200.0f, 0.7071f, p[kIdxEqLow]));
+                v.eqHiR.setCoeffs(mpc::dsp::BiquadCoeffs::highShelf(sr_, 4000.0f, 0.7071f, p[kIdxEqHigh]));
+            }
+            const int pair = separate ? b : 0;                    // its dry output pair
+            float* dL = out(2 * pair); float* dR = out(2 * pair + 1);
+            float* sL[4]; float* sR[4]; float sAmt[4];
+            for (int q = 0; q < 4; ++q)
+            {
+                sL[q] = internal ? nullptr : out(2 * (8 + q)); sR[q] = internal ? nullptr : out(2 * (8 + q) + 1);
+                sAmt[q] = p[kIdxSend1 + q] / 100.0f;
+            }
+            for (int i = 0; i < n; ++i)
+            {
+                v.cur += (v.target - v.cur) * glideK;
+                const float vca = vcaJack ? sum(kDVca + b, i) : ownAmp[i];                  // the VCA's input
+                const float e = std::min(2.0f, std::max(0.0f, vca)) * volMod[i] * levelNow;
+                if ((i & 15) == 0)                                // pitch, shape, cutoff, level every 16 samples
+                {
+                    const float pm = sum(kDPitch + b, i) * 12.0f;                               // PITCH: 1.0 = an octave
+                    const float fe = cutJack ? sum(kDCut + b, i) : ownFe[i];                    // CUTOFF
+                    shapeNow = std::min(1.0f, std::max(0.0f, shapeKnob + sum(kDShape + b, i)));
+                    levelNow = std::min(2.0f, std::max(0.0f, 1.0f + sum(kDLevel + b, i)));
+                    for (int k = 0; k < nv; ++k)
+                    {
+                        const float hz = mpc::noteToHz(v.cur + offs[k] + pm);
+                        v.osc[k].setFrequency(hz); v.osc[k].set(wave, shapeNow);
+                        if (useB) { v.oscB[k].setFrequency(hz); v.oscB[k].set(waveB, shapeNow); }
+                    }
+                    const float res = std::min(1.0f, std::max(0.0f, resKnob + sum(kDReso + b, i)));
+                    const float oct = envAmt * 5.0f * fe + acc * 2.5f * ownFe[i] + keyTrack * (v.cur - 60.0f) / 12.0f + velFilt * 2.0f * (v.vel - 0.6f);
+                    float fc = cutoff * std::exp2(oct);
+                    fc = fc < 20.0f ? 20.0f : (fc > 18000.0f ? 18000.0f : fc);
+                    v.filt.set(fc, res); v.filtR.set(fc, res);
+                }
+                float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
+                for (int k = 0; k < nv; ++k)
+                {
+                    float o = 0.0f;
+                    if (!noiseA) o += wA * v.osc[k].process();
+                    if (useB && !noiseB) o += wB * v.oscB[k].process();
+                    if (stereo) { src += o * gL[k]; srcR += o * gR[k]; } else src += o;
+                }
+                src *= stackGain; srcR *= stackGain;
+                if (noiseA || (useB && noiseB))           // noise: one source, counted once, centred
+                {
+                    const float nz = v.ncol.process(v.noise.process(), shapeNow) * ((noiseA ? wA : 0.0f) + (useB && noiseB ? wB : 0.0f));
+                    src += nz; srcR += nz;
+                }
+                float x = v.filt.process(src, fmode);
+                if (eq) x = v.eqHi.process(v.eqLo.process(x));
+                x *= e * gain;
+                float xr = x;                             // mono unless spread: then the right side has its own filter
+                if (stereo)
+                {
+                    xr = v.filtR.process(srcR, fmode);
+                    if (eq) xr = v.eqHiR.process(v.eqLoR.process(xr));
+                    xr *= e * gain;
+                }
+                else v.filtR.process(src, fmode);        // keep the right filter in step, so spreading later doesn't click
+                if (dL) dL[i] += x;
+                if (dR) dR[i] += xr;
+                for (int q = 0; q < 4; ++q)
+                    if (sAmt[q] > 0.0f)
+                    {
+                        if (internal) send_[q][(size_t)i] += 0.5f * (x + xr) * sAmt[q];   // built-in FX take mono
+                        else { if (sL[q]) sL[q][i] += x * sAmt[q]; if (sR[q]) sR[q][i] += xr * sAmt[q]; }
+                    }
+            }
+        }
+        if (internal) renderFx(out(0), out(1), n, R);
+    }
+    // The four send effects, returned into the main pair (pair 1). Each runs only while its return is up.
+    void renderFx(float* L, float* R, int n, const Routes& rt)
+    {
+        static const double kDelayBeats[6] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };
+        const float ret[4] = { get(kDrvRet) / 100.0f, get(kChRet) / 100.0f, get(kDlRet) / 100.0f, get(kRvRet) / 100.0f };
+        // DRIVE / CHORUS / DLY FB / REV SIZE jacks: added to the knob, once per chunk (mid-chunk value)
+        auto mod = [&](int d, float knob, float hi) {
+            float v = knob; for (int q = 0; q < rt.n[d]; ++q) v += src_[rt.src[d][q]][n / 2] * rt.dep[d][q];
+            return std::min(hi, std::max(0.0f, v)); };
+        drive_.set(mod(kDDrive, get(kDrvAmt) / 100.0f, 1.0f), get(kDrvTone) / 100.0f, get(kDrvLowCut) / 100.0f);
+        chorus_.set(get(kChRate), mod(kDChorus, get(kChDepth) / 100.0f, 1.0f), get(kChDelay) / 100.0f);
+        const int dt = getInt(kDlTime);
+        delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
+        reverb_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
+        for (int i = 0; i < n; ++i)
+        {
+            float l = 0.0f, r = 0.0f, a, b;
+            if (ret[0] > 0.0f) { const float y = drive_.process(send_[0][(size_t)i]) * ret[0]; l += y; r += y; }
+            if (ret[1] > 0.0f) { chorus_.process(send_[1][(size_t)i], a, b); l += a * ret[1]; r += b * ret[1]; }
+            if (ret[2] > 0.0f) { delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
+            if (ret[3] > 0.0f) { reverb_.process(send_[3][(size_t)i], a, b); l += a * ret[3]; r += b * ret[3]; }
+            if (L) L[i] += l;
+            if (R) R[i] += r;
+        }
+    }
+
+    // --- PATCH: sources, routing ---------------------------------------------
+    float rndBi() { return (float)(rnd() & 0xFFFF) / 32767.5f - 1.0f; }
+    // What feeds IN k: its cable; else its own OUT k through the switch (N: unless either jack holds a cable;
+    // H: unless the IN does; T: never). -1 = nothing. Rows 3-4 have no sources yet.
+    void route(int* eff) const
+    {
+        bool outBusy[kJacks] = {};
+        for (int k = 0; k < kJacks; ++k) { const int c = getInt(kCable0 + k); if (c >= 0 && c < kJacks) outBusy[c] = true; }
+        for (int k = 0; k < kJacks; ++k)
+        {
+            const int c = getInt(kCable0 + k), m = getInt(kColMode0 + k);
+            int s = c >= 0 ? c : (m == kModeT || (m == kModeN && outBusy[k])) ? -1 : k;
+            eff[k] = s < kLiveJacks ? s : -1;
+        }
+    }
+    int effSrc(int in) const { int e[kJacks]; route(e); return e[in]; }
+    // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
+    void buildRoutes(Routes& r) const
+    {
+        for (int d = 0; d < kInRoles; ++d) { r.n[d] = 0; r.jack[d] = false; }
+        int eff[kJacks]; route(eff);
+        for (int k = 0; k < kLiveJacks; ++k)
+        {
+            const int d = getInt(kInRole0 + k);
+            if (d < 0 || d >= kInRoles) continue;
+            r.jack[d] = true;
+            if (eff[k] < 0 || r.n[d] >= kMaxFeeds) continue;
+            const int s = getInt(kOutRole0 + eff[k]);
+            if (s < 0 || s >= kOutRoles) continue;
+            r.src[d][r.n[d]] = s; r.dep[d][r.n[d]] = get(kDepth0 + k) / 100.0f; ++r.n[d];
+        }
+    }
+    // A note-time destination (TRANSP / GATE / HUMANIZE): the sum of its sources' latest values x DEPTH.
+    float noteMod(int d) const
+    {
+        Routes r; buildRoutes(r);
+        float a = 0.0f; for (int q = 0; q < r.n[d]; ++q) a += srcNow_[r.src[d][q]] * r.dep[d][q];
+        return a;
+    }
+    std::string colName(bool out, int k) const { return out ? outRoleName(getInt(kOutRole0 + k)) : inRoleName(getInt(kInRole0 + k)); }
+    float gatePct() const { return std::min(100.0f, std::max(5.0f, get(kGate) + noteMod(kDGate) * 100.0f)); }
+    void computeSources(int off, int n)
+    {
+        const double bpm = bpm_ > 1.0 ? bpm_ : 120.0, beatsPerSample = bpm / (60.0 * (double)sr_);
+        const double ppq0 = renderPlaying_ ? renderPpq_ + (double)off * beatsPerSample : -1.0;
+        for (int b = 0; b < kBuses; ++b)                          // envelopes (sample-accurate: they also drive the VCAs)
+        {
+            Voice& v = voices_[b];
+            const float sus = vset(b, kIdxSustain) / 100.0f;      // amp SUSTAIN: even in dB (50 % = -12 dB, 75 % = -5 dB)
+            v.env.set(vset(b, kIdxAttack), vset(b, kIdxDecay), sus * sus, vset(b, kIdxRelease));
+            auto fe = [&](int k) { return get(kFEnv0 + b * kFEP + k); };
+            v.fenv.set(fe(kFeAtk), fe(kFeDec), fe(kFeSus) / 100.0f, fe(kFeRel));
+            float* a = src_[2 * b]; float* f = src_[2 * b + 1];
+            for (int i = 0; i < n; ++i) { a[i] = v.env.process(); f[i] = v.fenv.process(); }
+        }
+        for (int b = 0; b < kBuses; ++b)                          // LFOs
+        {
+            const int shape = getInt(kLfo0 + b * kLP + kLfoShape), sync = getInt(kLfo0 + b * kLP + kLfoSync);
+            const bool retrig = getBool(kLfo0 + b * kLP + kLfoRetrig);
+            const double beats = sync > 0 && sync < 11 ? kLfoBeats[sync] : 0.0;
+            double inc = beats > 0.0 ? beatsPerSample / beats : (double)get(kLfo0 + b * kLP + kLfoRate) / (double)sr_;
+            {   // LFO RATE jack: +-4 octaves of rate at 100 % (latest source values)
+                float m = 0.0f; for (int q = 0; q < routes_.n[kDLfoRate + b]; ++q) m += srcNow_[routes_.src[kDLfoRate + b][q]] * routes_.dep[kDLfoRate + b][q];
+                if (m != 0.0f) inc *= std::exp2(std::min(4.0f, std::max(-4.0f, 4.0f * m)));
+            }
+            if (beats > 0.0 && ppq0 >= 0.0 && !retrig)            // synced and playing: locked to the song position
+            {
+                const double ph = std::fmod(ppq0 / beats, 1.0);
+                if (ph < lfoPh_[b] && lfoPh_[b] - ph < 0.5) lfoSh_[b] = rndBi();   // (wrapped while re-locking)
+                lfoPh_[b] = ph < 0.0 ? ph + 1.0 : ph;
+            }
+            float* o = src_[16 + b];
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = (float)lfoPh_[b];
+                switch (shape)
+                {
+                    case 0: o[i] = std::sin(6.2831853f * x); break;
+                    case 1: o[i] = x < 0.5f ? 4.0f * x - 1.0f : 3.0f - 4.0f * x; break;
+                    case 2: o[i] = 2.0f * x - 1.0f; break;
+                    case 3: o[i] = 1.0f - 2.0f * x; break;
+                    case 4: o[i] = x < 0.5f ? 1.0f : -1.0f; break;
+                    default: o[i] = lfoSh_[b]; break;
+                }
+                lfoPh_[b] += inc;
+                if (lfoPh_[b] >= 1.0) { lfoPh_[b] -= std::floor(lfoPh_[b]); lfoSh_[b] = rndBi(); }
+            }
+        }
+        const double sixteenth = 0.25;
+        for (int i = 0; i < n; ++i)
+        {
+            src_[kOutPadNote][i] = padCv_; src_[kOutPadVel][i] = padVel_; src_[kOutPressure][i] = pressure_;
+            src_[kOutNoise][i] = rndBi();
+            const double q = ppq0 >= 0.0 ? ppq0 + (double)i * beatsPerSample : -1.0;
+            long long tick;                                       // RANDOM: a new value every 1/16 (free-running when stopped)
+            if (q >= 0.0) tick = (long long)std::floor(q / sixteenth);
+            else { freeBeats_ += beatsPerSample; tick = (long long)std::floor(freeBeats_ / sixteenth); }
+            if (tick != randTick_) { randTick_ = tick; randVal_ = rndBi(); }
+            src_[kOutRandom][i] = randVal_;
+            src_[kOutBeat][i] = q >= 0.0 && std::fmod(q, 1.0) < 0.5 ? 1.0f : 0.0f;
+            src_[kOutBar][i] = q >= 0.0 && std::fmod(q, barBeats_) < 0.5 ? 1.0f : 0.0f;
+            src_[kOutPlaying][i] = q >= 0.0 ? 1.0f : 0.0f;
+        }
+        for (int b = 0; b < kBuses; ++b)                          // GATE b / NOTE b
+        {
+            const float g = voiceOwner_[b] != kNoOwner ? 1.0f : 0.0f, nt = (voices_[b].target - 60.0f) / 12.0f;
+            std::fill(src_[64 + b], src_[64 + b] + n, g); std::fill(src_[72 + b], src_[72 + b] + n, nt);
+        }
+        for (int k = 0; k < kOutRoles; ++k) srcNow_[k] = src_[k][n - 1];
+    }
+
+    // --- PATCH: the jacks (host / UI thread). Every write here is "quiet": it does not re-enter parameterChanged.
+    static bool& tlQuiet() { static thread_local bool q = false; return q; }
+    void psetq(int i, float v) { tlQuiet() = true; set(i, v); tlQuiet() = false; }
+    int cableOf(int in) const { return getInt(kCable0 + in); }
+    int cableFrom(int out) const { for (int k = 0; k < kJacks; ++k) if (cableOf(k) == out) return k; return -1; }
+    int selIn() const   // the IN the side panel edits: the selected IN, or the IN the selected OUT's cable goes to (else its own)
+    { const int j = getInt(kPatchSel); if (j >= kJacks) return j - kJacks; const int c = cableFrom(j); return c >= 0 ? c : j; }
+    int freeColour() const
+    {
+        int used[kColours] = {};
+        for (int k = 0; k < kJacks; ++k) if (cableOf(k) >= 0) ++used[getInt(kCableCol0 + k) & 15];
+        int best = 0; for (int c = 1; c < kColours; ++c) if (used[c] < used[best]) best = c;   // the first unused, else the least used
+        return best;
+    }
+    void say(const std::string& m) { std::lock_guard<std::mutex> lk(msgMu_); patchMsg_ = m; ++msgSeq_; }
+    void syncProxies()
+    {
+        const int in = selIn();
+        psetq(kSelDepth, get(kDepth0 + in)); psetq(kSelMode, (float)getInt(kColMode0 + getInt(kPatchSel) % kJacks));
+        if (cableOf(in) >= 0) psetq(kSelColour, (float)getInt(kCableCol0 + in));
+        seenDepth_ = get(kDepth0 + in); seenMode_ = getInt(kColMode0 + getInt(kPatchSel) % kJacks); seenCol_ = getInt(kCableCol0 + in);
+        syncRoleProxies();
+    }
+    void syncRoleProxies()
+    {
+        const int j = getInt(kPatchSel); const bool o = j < kJacks;
+        const int role = o ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks), t = roleGroup(o, role);
+        psetq(kSelType, (float)t); psetq(kSelItem, (float)(role - (o ? kOutGroups : kInGroups)[t].first)); seenRole_ = role;
+    }
+    void connect(int out, int in)
+    {
+        const std::string a = colName(true, out), b = colName(false, in);
+        if (cableOf(in) == out) { say(a + " -> " + b + " is already patched."); return; }
+        int col = -1; std::string how = "patched";
+        const int old = cableFrom(out);                       // one cable per jack: an OUT's cable moves
+        if (old >= 0) { col = getInt(kCableCol0 + old); psetq(kCable0 + old, -1.0f); how = "moved from " + colName(false, old); }
+        const int prev = cableOf(in);                         // ... and an IN's old cable comes out
+        if (prev >= 0) how += "  (" + colName(true, prev) + " unplugged)";
+        if (col < 0) col = freeColour();
+        psetq(kCable0 + in, (float)out); psetq(kCableCol0 + in, (float)col);
+        if (get(kDepth0 + in) == 0.0f) psetq(kDepth0 + in, 25.0f);   // a cable into a closed DEPTH would do nothing
+        say(a + " -> " + b + "  " + how + ".");
+    }
+    void patchControl(int index, float plain)
+    {
+        std::lock_guard<std::mutex> lk(patchMu_);
+        const int v = (int)std::lround(plain);
+        if (index == kJackTap)
+        {
+            if (v < 1 || v > 2 * kJacks) return;
+            const int j = v - 1; const bool isOut = j < kJacks;
+            psetq(kJackTap, 0.0f);
+            if (getBool(kShowSwitches))                       // back of the bay: select a column; tap it again = next switch
+            {
+                const int col = j % kJacks;
+                if (getInt(kPatchSel) % kJacks == col)
+                {
+                    const int m = (getInt(kColMode0 + col) + 1) % 3;
+                    psetq(kColMode0 + col, (float)m);
+                    say("Column " + std::to_string(col + 1) + ": " + colName(true, col) + " / " + colName(false, col) + "  ->  " + "NHT"[m] + (m == kModeN ? "  (normal)" : m == kModeH ? "  (half-normal)" : "  (thru)"));
+                }
+                else say("Column " + std::to_string(col + 1) + " selected - tap it again to switch  N  /  H  /  T.");
+                psetq(kPatchSel, (float)j);
+                armed_ = -1; syncProxies(); patchDirty_.store(true);
+                return;
+            }
+            psetq(kPatchSel, (float)j);
+            if (armed_ < 0) { armed_ = j; say(colName(isOut, j % kJacks) + " picked  -  now SELECT AN " + (isOut ? "IN" : "OUT") + "     (tap another " + (isOut ? "OUT" : "IN") + " to cancel)"); }
+            else if ((armed_ < kJacks) == isOut) { armed_ = -1; say("Cancelled - nothing patched."); }
+            else { const int out = isOut ? j : armed_, in = (isOut ? armed_ : j) - kJacks; armed_ = -1; connect(out, in); }
+            syncProxies();
+        }
+        else if (index == kPatchSel) syncProxies();           // restored by a preset / saved state
+        else if (index == kShowSwitches)
+        { armed_ = -1; say(v ? "SWITCHES: tap a column, tap again for  N  /  H  /  T.   Turn SHOW SWITCHES off to patch." : "Tap an OUT or an IN to start a cable."); }
+        else if (index == kSelType || index == kSelItem)
+        {
+            const int j = getInt(kPatchSel); const bool o = j < kJacks;
+            const int rp = o ? kOutRole0 + j : kInRole0 + j - kJacks;
+            const RoleGroup* g = o ? kOutGroups : kInGroups; const int ng = o ? kOutGroupCount : kInGroupCount;
+            int t = index == kSelType ? std::min(v, ng - 1) : roleGroup(o, getInt(rp));
+            int item = index == kSelItem ? std::min(v, g[t].count - 1) : std::min(getInt(kSelItem), g[t].count - 1);
+            if (index == kSelType && t != roleGroup(o, getInt(rp))) item = 0;   // a new group starts at its first item
+            psetq(rp, (float)(g[t].first + item));
+            psetq(kSelType, (float)t); psetq(kSelItem, (float)item);
+            seenRole_ = g[t].first + item;
+            say((o ? "OUT " : "IN ") + std::to_string(j % kJacks + 1) + " is now " + colName(o, j % kJacks) + ".");
+        }
+        else if (index == kSelDepth) { psetq(kDepth0 + selIn(), plain); seenDepth_ = plain; }
+        else if (index == kSelMode) { psetq(kColMode0 + getInt(kPatchSel) % kJacks, (float)v); seenMode_ = v; }
+        else if (index == kSelColour)
+        {
+            const int in = selIn();
+            if (cableOf(in) >= 0) { psetq(kCableCol0 + in, (float)v); seenCol_ = v; }   // no cable here: nothing to colour
+        }
+        else if (index == kUnpatch && v)
+        {
+            psetq(kUnpatch, 0.0f);
+            const int in = selIn(), c = cableOf(in);
+            if (c >= 0) { psetq(kCable0 + in, -1.0f); say("Unpatched " + colName(true, c) + " -> " + colName(false, in) + "."); }
+            else say("Nothing to unpatch here.");
+            armed_ = -1; syncProxies();
+        }
+        patchDirty_.store(true);
+    }
+    std::string infoText() const
+    {
+        const int j = getInt(kPatchSel), k = j % kJacks;
+        const int role = j < kJacks ? getInt(kOutRole0 + k) : getInt(kInRole0 + k);
+        const bool soon = j < kJacks ? (role >= 32 && role < 64) : role >= kDPages;   // pages / stages: wired next update
+        return infoBase(j, k) + (soon ? "  (next update)" : "");
+    }
+    std::string infoBase(int j, int k) const
+    {
+        if (j < kJacks)
+        {
+            const int c = cableFrom(k);
+            if (c >= 0) return "cable to " + colName(false, c);
+            const int m = getInt(kColMode0 + k);
+            return m == kModeT ? "no cable (switch T)" : "normal to " + colName(false, k);
+        }
+        const int c = cableOf(k);
+        if (c >= 0) return "cable from " + colName(true, c);
+        const int e = effSrc(k);
+        return e == k ? "normal from " + colName(true, k) : "nothing in";
+    }
+    // Worker: jack pictures, help line, side panel. Notifies only what changed.
+    void patchWorker(int* lastOut, int* lastIn, int* lastView, int* lastSrc, int* lastNote, unsigned& lastSeq, std::string& lastInfo)
+    {
+        std::lock_guard<std::mutex> lk(patchMu_);
+        auto put = [&](int idx, int val, int& last) { if (val != last || getInt(idx) != val) { last = val; psetq(idx, (float)val); notifyHostParameterChanged(idx); } };
+        int eff[kJacks]; route(eff);
+        for (int k = 0; k < kJacks; ++k)
+        {
+            const int from = cableFrom(k), c = cableOf(k);
+            put(kOutJack0 + k, (from >= 0 ? (getInt(kCableCol0 + from) & 15) + 1 : 0) + (armed_ == k ? kColours + 1 : 0), lastOut[k]);
+            const int iv = (c >= 0 ? (getInt(kCableCol0 + k) & 15) + 1 : 0) + (armed_ == kJacks + k ? kColours + 1 : 0);
+            const int key = c < 0 ? -1 : c * 100 + getInt(kOutRole0 + c);
+            if (key != lastSrc[k]) { lastSrc[k] = key; lastIn[k] = -1; }   // the label text changes with the source (or its role)
+            put(kInJack0 + k, iv, lastIn[k]);
+            const bool live = c < 0 && (k >= kLiveJacks ? getInt(kColMode0 + k) != kModeT && from < 0 : eff[k] == k);
+            const bool back = getBool(kShowSwitches), sel = getInt(kPatchSel) % kJacks == k;
+            put(kColView0 + k, back ? 1 + getInt(kColMode0 + k) * 2 + (live ? 1 : 0) + (sel ? 6 : 0) : 0, lastView[k]);
+        }
+        put(kPatchArmed, armed_ >= 0 ? 1 : 0, lastNote[0]);
+        // side panel follows Q-Link / automation / preset changes to the selected IN
+        const int in = selIn(), col = getInt(kPatchSel) % kJacks;
+        if (get(kDepth0 + in) != seenDepth_) { seenDepth_ = get(kDepth0 + in); psetq(kSelDepth, seenDepth_); }
+        if (getInt(kColMode0 + col) != seenMode_) { seenMode_ = getInt(kColMode0 + col); psetq(kSelMode, (float)seenMode_); }
+        if (cableOf(in) >= 0 && getInt(kCableCol0 + in) != seenCol_) { seenCol_ = getInt(kCableCol0 + in); psetq(kSelColour, (float)seenCol_); }
+        {   // a role changed elsewhere (the full-screen list, a preset): TYPE / ITEM follow
+            const int j = getInt(kPatchSel);
+            const int role = j < kJacks ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks);
+            if (role != seenRole_) syncRoleProxies();
+        }
+        static const int proxies[8] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem };
+        for (int q = 0; q < 8; ++q)
+        {
+            const float v = get(proxies[q]);
+            if (v != lastProxy_[q]) { lastProxy_[q] = v; notifyHostParameterChanged(proxies[q]); }
+        }
+        unsigned seq; { std::lock_guard<std::mutex> m(msgMu_); seq = msgSeq_; }
+        if (seq != lastSeq) { lastSeq = seq; psetq(kPatchMsg, getInt(kPatchMsg) ? 0.0f : 1.0f); notifyHostParameterChanged(kPatchMsg); }
+        const std::string info = infoText();
+        if (info != lastInfo)
+        {
+            lastInfo = info; { std::lock_guard<std::mutex> m(msgMu_); patchInfo_ = info; }
+            psetq(kPatchInfo, getInt(kPatchInfo) ? 0.0f : 1.0f); notifyHostParameterChanged(kPatchInfo);
+        }
+    }
+
+    // --- playhead LEDs --------------------------------------------------------
+    // The audio thread only stores the steps; a worker reports them to the MPC (never host calls from process()).
+    void workerLoop()
+    {
+        using clock = std::chrono::steady_clock;
+        int shown[kStages]; for (int& s : shown) s = -1;
+        int lastQuant = -1, lastBase = -1;
+        float seen[kSteps]; clock::time_point since[kSteps];
+        for (int i = 0; i < kSteps; ++i) { seen[i] = -1.0f; since[i] = clock::now(); }
+        const std::string logPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-log.txt";
+        std::vector<std::string> history;
+        unsigned evShown = 0;
+        auto lastDiag = clock::now();
+        int pOut[kJacks], pIn[kJacks], pView[kJacks], pSrc[kJacks], pNote[1] = { -1 };
+        for (int k = 0; k < kJacks; ++k) { pOut[k] = pIn[k] = pView[k] = -1; pSrc[k] = -2; }
+        unsigned pSeq = ~0u; std::string pInfo = "?";
+        while (!quit_.load())
+        {
+            patchWorker(pOut, pIn, pView, pSrc, pNote, pSeq, pInfo);
+            // 1. playhead LEDs, one per stage
+            for (int s = 0; s < kStages; ++s)
+            {
+                const int ph = phOut_[s].load(std::memory_order_relaxed);
+                if (ph != shown[s]) { shown[s] = ph; set(kPlayhead0 + s, (float)ph); notifyHostParameterChanged(kPlayhead0 + s); }
+            }
+            // 2. a fader let go off the semitone grid settles onto the nearest tick (after 300 ms without change)
+            const int q = getInt(kQuant);
+            const int semis = q == 1 ? 12 : (q == 2 ? 24 : 0);
+            for (int i = 0; semis && i < kSteps; ++i)
+            {
+                const float v = get(kPitch0 + i);
+                if (v != seen[i]) { seen[i] = v; since[i] = clock::now(); continue; }
+                const float snapped = std::round(v * (float)semis) / (float)semis;
+                if (std::fabs(v - snapped) > 1e-4f && clock::now() - since[i] > std::chrono::milliseconds(300))
+                {
+                    set(kPitch0 + i, snapped); notifyHostParameterChanged(kPitch0 + i); seen[i] = snapped;
+                }
+            }
+            // 2b. shared-bus warnings per stage
+            {
+                int sh[kStages]; sharedBuses(sh);
+                for (int st = 0; st < kStages; ++st)
+                    if (sh[st] != getInt(kStageShare0 + st)) { set(kStageShare0 + st, (float)sh[st]); notifyHostParameterChanged(kStageShare0 + st); }
+            }
+            // 3. note names under the faders follow Quantize / Base Note
+            const int bases = base(0) + 128 * (base(1) + 128 * (base(2) + 128 * base(3)));   // any page's base moved
+            if (q != lastQuant || bases != lastBase) { lastQuant = q; lastBase = bases; requestDisplayUpdate(); }
+
+            // 4. diagnostics: SET page text + a log file in the plugin folder (read it back with mpc_remote.py export)
+            if (clock::now() - lastDiag > std::chrono::milliseconds(500))
+            {
+                lastDiag = clock::now();
+                char x[160], st[220];
+                std::snprintf(x, sizeof x, "%s%s%s ppq %.2f %.1fbpm", dValid_.load() ? "" : "NOINFO ", dPlaying_.load() ? "PLAY" : "stop",
+                              dPpqValid_.load() ? "" : " noppq", dHostPpq_.load(), dBpm_.load());
+                const int wmin = wGapMin_.exchange(1 << 30), wmax = wGapMax_.exchange(0), cmax = wCallMaxUs_.exchange(0);
+                char phs[kStages + 1]; for (int s = 0; s < kStages; ++s) phs[s] = (char)('0' + shown[s]); phs[kStages] = 0;
+                std::snprintf(st, sizeof st, "steps %u loops %u gap %d-%dms real %d-%dms call max %.1f/%.1fms echo %u pad %u cut %u ph %s",
+                              dSteps_.load(), dLoops_.load(), dGapMin_.load(), dGapMax_.load(), wmin == (1 << 30) ? 0 : wmin, wmax,
+                              cmax / 1000.0, dBlockUs_.load() / 1000.0, dEchoes_.load(), dPadIn_.load(), dCuts_.load(), phs);
+                // Not requestDisplayUpdate(): the MPC answers it by rebuilding an open preset list, which closed and
+                // reopened every 500 ms (Eugene 2026-12-05). Instead flip the two diagnostic params, only when their
+                // text changed, so just those labels re-read their text.
+                bool changed;
+                { std::lock_guard<std::mutex> lk(diagMu_); changed = diagXport_ != x || diagSteps_ != st; diagXport_ = x; diagSteps_ = st; }
+                if (changed)
+                    for (int d : { (int)kDiagXport, (int)kDiagSteps }) { set(d, getInt(d) ? 0.0f : 1.0f); notifyHostParameterChanged(d); }
+                {
+                    const unsigned head = evHead_.load();
+                    if (head - evShown > 64) evShown = head - 64;
+                    std::string line;
+                    for (; evShown != head; ++evShown)
+                    {
+                        const Ev& v = evs_[evShown & 63]; char b[40];
+                        std::snprintf(b, sizeof b, " %c%d%s%d h%d", v.kind, v.note, v.kind == 'P' || v.kind == 'E' ? "v" : "", v.kind == 'P' || v.kind == 'E' ? v.vel : 0, v.held);
+                        line += b;
+                    }
+                    if (!line.empty()) history.push_back("  midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_));
+                }
+                if (!logPath.empty())
+                {
+                    history.push_back(std::string(x) + " | " + st);
+                    while (history.size() > 400) history.erase(history.begin());
+                    if (FILE* f = std::fopen(logPath.c_str(), "w"))
+                    {
+                        std::fprintf(f, "port: %s\n", port_.status().c_str());
+                        for (const std::string& h : history) std::fprintf(f, "%s\n", h.c_str());
+                        std::fclose(f);
+                    }
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+    }
+
+    alsa::OutPort port_;
+    std::thread worker_;
+    std::atomic<bool> quit_{ false }, stepReq_{ false }, resetReq_{ false };
+    std::atomic<int> phOut_[kStages] = {};
+
+    float sr_ = 44100.0f;
+    Line lines_[kLines];
+    sixteen04::LinePlan plan_ = {};
+    int voiceOwner_[kBuses] = { kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner };
+    std::atomic<int> followBase_{ -1 };   // written by the audio thread, read by the label worker
+    double ppq_ = 0.0, lastHostPpq_ = 0.0, lastBlk_ = 0.0, hw_ = 0.0;
+    int frozen_ = 0;
+    std::atomic<unsigned> dLoops_{ 0 };
+    int padNote_ = -1, padVoice_ = 0, editBus_ = 0;
+    std::atomic<unsigned> touched_{ 0u };                  // buses whose VOICE / STACK params moved (any thread)
+    unsigned char held_[128] = {};                        // per key: note-ons minus note-offs (0 = up)
+    int heldCount_ = 0;
+    struct Sent { int note = -1; int vel = -1; long long at = -1; long long when = -1; };   // at: -1 once used; when: sent
+    unsigned char echoOffs_[128] = {};
+    long long sentOffAt_[128] = { -1 };
+    std::function<void(bool, int, int)> noteTap_;          // tests only
+    Ev evs_[64] = {};
+    std::atomic<unsigned> evHead_{ 0 };                   // when our port last ended each pitch (echo vs key-up)
+    long long lastEcho_ = -1;
+    Sent sent_[32];
+    long long lastStepFrame_ = -1;
+    std::atomic<int> dGapMin_{ 0 }, dGapMax_{ 0 };
+    std::atomic<int> wGapMin_{ 1 << 30 }, wGapMax_{ 0 }, wCallMaxUs_{ 0 }, dBlockUs_{ 0 };
+    long long lastCallUs_ = 0, lastStepUs_ = 0;
+    unsigned sentHead_ = 0;
+    long long frames_ = 0;
+    std::atomic<unsigned> dEchoes_{ 0 }, dPadIn_{ 0 }, dCuts_{ 0 };
+    std::atomic<bool> dValid_{ false }, dPlaying_{ false }, dPpqValid_{ false };
+    std::atomic<double> dHostPpq_{ 0.0 }, dBpm_{ 0.0 }, dOwnPpq_{ 0.0 };
+    std::atomic<unsigned> dSteps_{ 0 }, dHostMoves_{ 0 };
+    std::mutex diagMu_;
+    std::string diagXport_ = "-", diagSteps_ = "-";
+    bool wasPlaying_ = false, hostWasPlaying_ = false;
+    uint32_t rng_ = 0x9E3779B9u;
+
+    Voice voices_[kBuses];
+    static constexpr int kChunk = 1024;
+    // PATCH
+    float src_[kOutRoles][kChunk] = {};                   // every OUT role's signal over the current chunk (32+: not yet, 0)
+    float srcNow_[kOutRoles] = {};                        // ... and its latest value (note-time jacks)
+    double lfoPh_[kBuses] = {}; float lfoSh_[kBuses] = {};
+    float padCv_ = 0.0f, padVel_ = 0.0f, pressure_ = 0.0f, randVal_ = 0.0f;
+    long long randTick_ = -1; double freeBeats_ = 0.0;
+    double renderPpq_ = 0.0, barBeats_ = 4.0; bool renderPlaying_ = false;
+    std::mutex patchMu_, msgMu_;
+    int armed_ = -1;                                      // the picked jack waiting for its other end (0..127), -1 none
+    std::string patchMsg_ = "Tap an OUT or an IN to start a cable.", patchInfo_;
+    unsigned msgSeq_ = 1;
+    float seenDepth_ = -999.0f; int seenMode_ = -1, seenCol_ = -1;
+    float lastProxy_[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    int seenRole_ = -1;
+    Routes routes_ = {};
+    std::atomic<bool> patchDirty_{ true };
+    std::vector<float> send_[4] = { std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk) };
+    sixteen04::Drive drive_; sixteen04::Chorus chorus_; sixteen04::PingPong delay_; sixteen04::Reverb reverb_;
+    double bpm_ = 120.0;
+};
+
+MPC_PLUGIN_ENTRY(Sixteen04)

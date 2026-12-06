@@ -1,0 +1,17 @@
+{
+  "name": "Sixteen04",
+  "manufacturer": "esazhin",
+  "version": "0.1.8",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "ES04",
+  "numInputs": 0,
+  "numOutputs": 24,
+  "category": "Synth",
+  "file32": "VST/sixteen04-arm32.so",
+  "file64": "VST/sixteen04-arm64.so",
+  "description": "Four-page 1601-style analog step sequencer: 64 lit faders, pages chain or run as lanes, standalone stages, a voice per bus, MIDI out via its own port.",
+  "author": "esazhin",
+  "url": "",
+  "license": "MIT"
+}

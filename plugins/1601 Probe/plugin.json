@@ -1,0 +1,17 @@
+{
+  "name": "1601 Probe",
+  "manufacturer": "esazhin",
+  "version": "1.0.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "EIOa",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/1601-probe-arm32.so",
+  "file64": "VST/1601-probe-arm64.so",
+  "description": "Throwaway probe: own ALSA seq port from a stock-SDK plugin (Sixteen01 feasibility).",
+  "author": "esazhin",
+  "url": "",
+  "license": "MIT"
+}

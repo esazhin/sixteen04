@@ -1,0 +1,21 @@
+status: OK c128 out0 in1
+subs: out:0 in:0
+sent: 2
+recv: 0
+xport: PLAY 120.0 q1.36
+host: trk notes 1 err 0
+folder: /mnt/d/Eugene/Documents/Claude projects/MPC 1601/plugins/1601 Probe
+
+client 0 'System'
+  0:0 'Timer' cap=0x23 R W rd=1 wr=0
+  0:1 'Announce' cap=0x21 R rd=1 wr=0
+client 14 'Midi Through'
+  14:0 'Midi Through Port-0' cap=0x63 R W rd=0 wr=0
+client 128 '1601 Probe'
+  128:0 'MIDI Out' cap=0x21 R rd=0 wr=0
+  128:1 'MIDI In' cap=0x42 W rd=0 wr=0
+client 129 '1601 Probe ctl'
+client 144 'PipeWire-System'
+  144:0 'input' cap=0x3 R W rd=0 wr=2
+client 145 'PipeWire-RT-Event'
+  145:0 'input' cap=0x3 R W rd=0 wr=0

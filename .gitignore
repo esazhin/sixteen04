@@ -1,0 +1,7 @@
+# build outputs
+build/
+dist/
+__pycache__/
+*.pyc
+# reference material (manuals, photos, renders): third-party copyright, kept locally only
+refs/

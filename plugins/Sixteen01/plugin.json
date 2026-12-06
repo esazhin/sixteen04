@@ -1,0 +1,17 @@
+{
+  "name": "Sixteen01",
+  "manufacturer": "esazhin",
+  "version": "0.4.1",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "ERT5",
+  "numInputs": 0,
+  "numOutputs": 24,
+  "category": "Synth",
+  "file32": "VST/sixteen01-arm32.so",
+  "file64": "VST/sixteen01-arm64.so",
+  "description": "1601-style analog step sequencer: 16 lit faders, three-layer step switches, MIDI out via its own port. v0.1 device skin test.",
+  "author": "esazhin",
+  "url": "",
+  "license": "MIT"
+}
