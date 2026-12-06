@@ -45,8 +45,9 @@ pop-ups. Around it, the MPC's screen chrome, 1280 x 800:
 
 Desktop additions live in a skin variant (`tools/make_skin04.py --desktop` -> `desktop/skin_desktop/`, laid over the
 MPC skin when packing; the MPC skin itself is unchanged): each VOICE page has a **FILTER MODEL** box under the LFO.
-The skin and the fonts (Fira Sans, SIL OFL - the MPC's Titillium Web is not installed here) are linked into the
-plugin, so `Sixteen04.clap` is one self-contained file.
+The skin and the MPC's own font (Titillium Web, SIL OFL) are linked into the plugin, so `Sixteen04.clap` is one
+self-contained file. Controls behave as the MPC's JUCE widgets do by default: faders and bars jump to the touch
+point, switch knobs follow a vertical drag (250 px = the full range).
 
 ### Portability
 
@@ -86,7 +87,8 @@ The sst libraries (sst-filters, sst-effects, sst-basic-blocks, sst-waveshapers) 
 build of Sixteen04 is GPL-3.0 as a whole. CLAP is MIT; the MPC SDK is MIT (inMusic). Credits:
 
 * [CLAP](https://github.com/free-audio/clap) — free-audio, MIT
-* [Fira Sans](https://github.com/mozilla/Fira) — Mozilla / Carrois, SIL Open Font License 1.1 (`fonts/OFL.txt`)
+* [Titillium Web](https://fonts.google.com/specimen/Titillium+Web) — Accademia di Belle Arti di Urbino, SIL OFL 1.1 (`fonts/OFL-TitilliumWeb.txt`)
+* [Fira Sans](https://github.com/mozilla/Fira) (Light only) — Mozilla / Carrois, SIL OFL 1.1 (`fonts/OFL-FiraSans.txt`)
 * [sst-filters](https://github.com/surge-synthesizer/sst-filters), [sst-effects](https://github.com/surge-synthesizer/sst-effects),
   [sst-basic-blocks](https://github.com/surge-synthesizer/sst-basic-blocks), [sst-waveshapers](https://github.com/surge-synthesizer/sst-waveshapers)
   — the Surge Synth Team, GPL-3.0 (filters ported from OB-Xd, Odin 2 and others; see their repositories)

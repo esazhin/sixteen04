@@ -189,10 +189,11 @@ public:
     }
     cairo_font_face_t* font(const std::string& style)
     {
-        const std::string f = (style == "SemiBold" || style == "SemiBoldItalic") ? "fonts/FiraSans-SemiBold.ttf"
-                            : (style == "Bold" || style == "Black" || style == "BoldItalic") ? "fonts/FiraSans-Bold.ttf"
+        // the MPC's own font, Titillium Web (SIL OFL); it has no Light here, so Light / Thin use Fira Sans Light
+        const std::string f = (style == "SemiBold" || style == "SemiBoldItalic") ? "fonts/TitilliumWeb-SemiBold.ttf"
+                            : (style == "Bold" || style == "Black" || style == "BoldItalic") ? "fonts/TitilliumWeb-Bold.ttf"
                             : (style == "Light" || style == "Thin" || style == "LightItalic" || style == "ThinItalic") ? "fonts/FiraSans-Light.ttf"
-                            : "fonts/FiraSans-Regular.ttf";
+                            : "fonts/TitilliumWeb-Regular.ttf";
         std::lock_guard<std::mutex> l(imgMx_);
         auto it = fonts_.find(f);
         if (it != fonts_.end()) return it->second;
@@ -480,17 +481,15 @@ public:
         switch (n.kind)
         {
             case WK::SliderTT: setFromThumb(n, x, ty); break;
-            case WK::Knob: case WK::SliderGeneric:
-            {
-                const bool vert = n.kind == WK::Knob;
-                const double d = vert ? drag_.y0 - ty : x - drag_.x0;
-                const int st = std::max(hSteps(h), n.kind == WK::Knob ? (int)n.data->num("numFrames", 0) : 0);
-                double v;
-                if (st > 1) { const double px = std::clamp(150.0 / (st - 1), 6.0, 32.0); v = drag_.v0 + std::round(d / px) / (st - 1); }
-                else v = drag_.v0 + d / (vert ? 250.0 : (n.w > 0 ? n.w : 250.0)) * (shift_ ? 0.1 : 1.0);
-                hSet(h, ctx_, (float)v);
+            case WK::Knob:
+            {   // as a JUCE rotary-vertical-drag slider (the MPC's widgets are JUCE): 250 px = the full range,
+                // relative to where the drag started; stepped values snap
+                const std::string o = n.data->str("dragOrientation", "Vertical");
+                const double d = o == "Horizontal" ? x - drag_.x0 : drag_.y0 - ty;
+                hSet(h, ctx_, (float)(drag_.v0 + d / 250.0 * (shift_ ? 0.1 : 1.0)));
                 break;
             }
+            case WK::SliderGeneric: setFromBar(n, x); break;
             default: break;
         }
     }
@@ -650,9 +649,12 @@ private:
                 break;
             }
             case WK::SliderTT: setFromThumb(*t, x, y); break;
+            case WK::SliderGeneric: setFromBar(*t, x); break;
             default: break;
         }
     }
+    // the generic bar: like a JUCE linear bar, a touch puts the value where the finger is
+    void setFromBar(Node& n, double x) { hSet(n.hd, ctx_, (float)std::clamp((x - n.x - 4) / std::max(1.0, n.w - 8), 0.0, 1.0)); }
     void setFromThumb(Node& n, double x, double y)
     {
         cairo_surface_t* th = skin_.image(n.data->str("thumbImage"));
@@ -681,17 +683,21 @@ private:
         rectFill(cr, 0, 0, W, 46, 0xff0b0b0c);
         rectFill(cr, 0, 46, W, TOP - 46, 0xff1e1d1e);
         rectFill(cr, 0, TOP - 1, W, 1, 0xff3a3a3a);
-        text(cr, "PLUGIN", 18, 0, 200, 46, 17, 0xff8a8a8c, "SemiBold", -1, 0);
-        text(cr, "Sixteen04", 18, 46, 300, TOP - 46, 30, 0xfff05a1e, "SemiBold", -1, 0);
+        text(cr, "PLUGIN", 18, 0, 200, 46, 24, 0xff8a8a8c, "SemiBold", -1, 0);
+        text(cr, "Sixteen04", 18, 46, 300, TOP - 46, 44, 0xfff05a1e, "SemiBold", -1, 0);
         const Tab& t = skin_.tabs[(size_t)cur_];
-        text(cr, t.name, W - 318, 0, 300, 46, 17, 0xffd8d4cc, "SemiBold", 1, 0);
+        text(cr, t.name, W - 318, 0, 300, 46, 24, 0xffd8d4cc, "SemiBold", 1, 0);
         // the preset: < name >  (tap the name = the list)
         roundRect(cr, PRE_X, 56, PRE_W, 44, 6); argb(cr, 0xff121112); cairo_fill_preserve(cr); argb(cr, 0xff4a4846); cairo_set_line_width(cr, 1); cairo_stroke(cr);
-        text(cr, "\xe2\x97\x80", PRE_X, 56, 50, 44, 18, 0xfff05a1e, "SemiBold", 0, 0);
-        text(cr, "\xe2\x96\xb6", PRE_X + PRE_W - 50, 56, 50, 44, 18, 0xfff05a1e, "SemiBold", 0, 0);
+        for (int k = 0; k < 2; ++k)                                         // < and > (drawn: the font has no arrows)
+        {
+            const double ax = k ? PRE_X + PRE_W - 25 : PRE_X + 25, d = k ? 1 : -1;
+            cairo_move_to(cr, ax + 7 * d, 78); cairo_line_to(cr, ax - 5 * d, 70); cairo_line_to(cr, ax - 5 * d, 86); cairo_close_path(cr);
+            argb(cr, 0xfff05a1e); cairo_fill(cr);
+        }
         const int prog = host_.program ? host_.program() : 0;
-        text(cr, ctx_.eng->programName(prog), PRE_X + 50, 56, PRE_W - 100, 44, 24, 0xffffffff, "SemiBold", 0, 0);
-        text(cr, "PRESET", PRE_X - 110, 56, 100, 44, 14, 0xff8a8a8c, "SemiBold", 1, 0);
+        text(cr, ctx_.eng->programName(prog), PRE_X + 50, 56, PRE_W - 100, 44, 34, 0xffffffff, "SemiBold", 0, 0);
+        text(cr, "PRESET", PRE_X - 110, 56, 100, 44, 20, 0xff8a8a8c, "SemiBold", 1, 0);
     }
     void headerDown(double x, double y)
     {
@@ -715,7 +721,7 @@ private:
             const int si = on ? t.sub : subOf_[k], ti = find(k, si);
             const std::string nm = ti >= 0 ? skin_.tabs[(size_t)ti].name : "";
             if (on) { roundRect(cr, x + 8, FOOT + 8, FN_W - 16, H - FOOT - 16, 5); argb(cr, 0xffe6e2da); cairo_fill(cr); }
-            text(cr, nm, x, FOOT, FN_W, H - FOOT - (ns > 1 ? 10 : 0), 20, on ? 0xff121112 : 0xffd8d4cc, "SemiBold", 0, 0);
+            text(cr, nm, x, FOOT, FN_W, H - FOOT - (ns > 1 ? 10 : 0), 28, on ? 0xff121112 : 0xffd8d4cc, "SemiBold", 0, 0);
             if (ns > 1)                                                         // sub-tab dots: pressing again moves on
                 for (int s = 0; s < ns; ++s)
                 {
@@ -749,7 +755,7 @@ private:
             roundRect(cr, KO_X, KO_Y, KO_W, KO_H, 10); argb(cr, 0xff1e1d1e); cairo_fill_preserve(cr); argb(cr, 0xff4a4846); cairo_set_line_width(cr, 1); cairo_stroke(cr);
             cairo_save(cr); roundRect(cr, KO_X, KO_Y, KO_W, 64, 10); cairo_clip(cr); rectFill(cr, KO_X, KO_Y, KO_W, 64, 0xff2c2b2c); cairo_restore(cr);
             std::string nm = hName(ov_.h, ctx_); for (char& c : nm) c = (char)std::toupper((unsigned char)c);
-            text(cr, nm, KO_X + 24, KO_Y, KO_W - 48, 64, 28, 0xffffffff, "SemiBold", 0, 0);
+            text(cr, nm, KO_X + 24, KO_Y, KO_W - 48, 64, 38, 0xffffffff, "SemiBold", 0, 0);
             const double cx = W / 2.0, cy = KO_Y + 64 + 170, r = 120, a0 = M_PI * 0.75, a1 = M_PI * 2.25;
             const float v = hNorm(ov_.h, ctx_);
             cairo_new_path(cr);
@@ -762,22 +768,22 @@ private:
             argb(cr, 0xffffffff); cairo_stroke(cr);
             std::string val = hText(ov_.h, ctx_); const std::string u = hUnit(ov_.h, ctx_);
             if (!u.empty() && val.find(u) == std::string::npos) val += " " + u;
-            text(cr, val, cx - r + 20, cy - 40, 2 * r - 40, 80, 40, 0xffffffff, "SemiBold", 0, 0);
-            text(cr, "drag up / down or scroll  \xc2\xb7  shift = fine  \xc2\xb7  tap outside to close", KO_X, KO_Y + KO_H - 46, KO_W, 30, 14, 0xff8a8a8c, "Regular", 0, 0);
+            text(cr, val, cx - r + 20, cy - 40, 2 * r - 40, 80, 56, 0xffffffff, "SemiBold", 0, 0);
+            text(cr, "drag up / down or scroll  \xc2\xb7  shift = fine  \xc2\xb7  tap outside to close", KO_X, KO_Y + KO_H - 46, KO_W, 30, 20, 0xff8a8a8c, "Regular", 0, 0);
             return;
         }
         const int n = choices(), cur = current();
         double x0, y0, cw, rh; int cols; menuGeom(n, x0, y0, cw, rh, cols);
         std::string title = ov_.presets ? "PRESET" : hName(ov_.h, ctx_); for (char& c : title) c = (char)std::toupper((unsigned char)c);
-        text(cr, title, 0, y0 - 60, W, 44, 26, 0xffffffff, "SemiBold", 0, 0);
+        text(cr, title, 0, y0 - 60, W, 44, 36, 0xffffffff, "SemiBold", 0, 0);
         for (int i = ov_.scroll * ROWS, k = 0; i < n && k < ROWS * cols; ++i, ++k)
         {
             const double x = x0 + (k / ROWS) * cw, y = y0 + (k % ROWS) * rh;
             const bool on = i == cur;
             roundRect(cr, x + 4, y + 3, cw - 8, rh - 6, 5); argb(cr, on ? 0xffe81f40 : 0xff1e1d1e); cairo_fill(cr);
-            text(cr, choice(i), x + 18, y, cw - 30, rh, 19, 0xffffffff, on ? "SemiBold" : "Regular", -1, 0);
+            text(cr, choice(i), x + 18, y, cw - 30, rh, 27, 0xffffffff, on ? "SemiBold" : "Regular", -1, 0);
         }
-        if (n > ROWS * cols) text(cr, "scroll for more", 0, H - 40, W, 30, 14, 0xff8a8a8c, "Regular", 0, 0);
+        if (n > ROWS * cols) text(cr, "scroll for more", 0, H - 40, W, 30, 20, 0xff8a8a8c, "Regular", 0, 0);
     }
     void overlayDown(double x, double y)
     {
@@ -873,9 +879,9 @@ private:
             case WK::SliderGeneric:
             {
                 std::string nm = hName(n.hd, ctx_); for (char& c : nm) c = (char)std::toupper((unsigned char)c);
-                text(cr, nm, n.x + 4, n.y, n.w * 0.55, 34, 20, 0xff8a8a8c, "SemiBold", -1, 0);
+                text(cr, nm, n.x + 4, n.y, n.w * 0.55, 34, 28, 0xff8a8a8c, "SemiBold", -1, 0);
                 std::string val = hText(n.hd, ctx_);
-                text(cr, val, n.x + n.w * 0.4, n.y, n.w * 0.6 - 4, 34, 24, 0xffffffff, "SemiBold", 1, 0);
+                text(cr, val, n.x + n.w * 0.4, n.y, n.w * 0.6 - 4, 34, 34, 0xffffffff, "SemiBold", 1, 0);
                 const double by = n.y + n.h - 26;
                 roundRect(cr, n.x + 4, by, n.w - 8, 16, 3); argb(cr, 0xff2c2b2c); cairo_fill(cr);
                 const float v = hNorm(n.hd, ctx_);
@@ -937,6 +943,10 @@ private:
         if (s.empty()) return;
         cairo_save(cr);
         cairo_set_font_face(cr, skin_.font(style));
+        static cairo_font_options_t* fo = [] { cairo_font_options_t* o = cairo_font_options_create();
+            cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF); cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_SLIGHT);
+            cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY); return o; }();
+        cairo_set_font_options(cr, fo);
         cairo_font_extents_t fe; cairo_set_font_size(cr, 100.0); cairo_font_extents(cr, &fe);
         const double em = 100.0 * size / std::max(1.0, fe.ascent + fe.descent);
         cairo_set_font_size(cr, em); cairo_font_extents(cr, &fe);
