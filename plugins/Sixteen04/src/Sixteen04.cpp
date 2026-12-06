@@ -774,7 +774,7 @@ public:
         if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && (index - kBusVoice0) % kVP == kIdxMode)
         {   // the band it passes, at this bus's cutoff knob
             const float m = plain / 100.0f, fc = cutoffHz(get(index - kIdxMode + kIdxCutoff));
-            auto hz = [](float f) { char b[16]; if (f >= 1000.0f) std::snprintf(b, sizeof b, "%.1fk", f / 1000.0f); else std::snprintf(b, sizeof b, "%.0f", f); return std::string(b); };
+            auto hz = [](float f) { char b[16]; if (f >= 9950.0f) std::snprintf(b, sizeof b, "%.0fk", f / 1000.0f); else if (f >= 1000.0f) std::snprintf(b, sizeof b, "%.1fk", f / 1000.0f); else std::snprintf(b, sizeof b, "%.0f", f); return std::string(b); };
             if (m < 0.01f) out = "LP";
             else if (m > 0.99f) out = "HP";
             else if (std::fabs(m - 0.5f) < 0.01f) out = "BP";
@@ -800,7 +800,9 @@ public:
         if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && (index - kBusVoice0) % kVP == kIdxCutoff)
         {
             const float hz = cutoffHz(plain); char b[16];
-            if (hz >= 1000.0f) std::snprintf(b, sizeof b, "%.1f kHz", hz / 1000.0f); else std::snprintf(b, sizeof b, "%.0f Hz", hz);
+            // no decimal from 10 kHz: squeezed into the label, "16.0 kHz" read as "160 kHz" on the MPC (Eugene 2026-12-06)
+            if (hz >= 9950.0f) std::snprintf(b, sizeof b, "%.0f kHz", hz / 1000.0f);
+            else if (hz >= 1000.0f) std::snprintf(b, sizeof b, "%.1f kHz", hz / 1000.0f); else std::snprintf(b, sizeof b, "%.0f Hz", hz);
             out = b; return true;
         }
         if (index >= kPlayhead0 && index < kPlayhead0 + kStages)
