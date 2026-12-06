@@ -54,6 +54,13 @@ public:
         return m;
     }
 
+    // Slots until the order repeats from restart(): FW / BW / RND the pass, OSC there and back (ends once).
+    int period() const
+    {
+        int p[kSteps]; const int m = pass(p);
+        return m <= 1 ? 1 : (dir == kOsc ? 2 * m - 2 : m);
+    }
+
     // Where the cursor goes next (no randomness, does not move it). upOut: the pendulum's direction after it.
     int peekCursor(bool* upOut = nullptr) const
     {

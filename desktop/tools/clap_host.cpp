@@ -27,7 +27,16 @@ struct Events { std::vector<std::vector<uint8_t>> ev; };
 static uint32_t evSize(const clap_input_events_t* l) { return (uint32_t)static_cast<Events*>(l->ctx)->ev.size(); }
 static const clap_event_header_t* evGet(const clap_input_events_t* l, uint32_t i) { return reinterpret_cast<const clap_event_header_t*>(static_cast<Events*>(l->ctx)->ev[i].data()); }
 static int g_notesOut = 0;
-static bool outPush(const clap_output_events_t*, const clap_event_header_t* h) { if (h->type == CLAP_EVENT_NOTE_ON) ++g_notesOut; return true; }
+static double g_blockSec = 0.0, g_sr = 44100.0, g_firstNote[16];   // NOTES=1: when each channel's first note left
+static bool outPush(const clap_output_events_t*, const clap_event_header_t* h)
+{
+    if (h->type != CLAP_EVENT_NOTE_ON) return true;
+    ++g_notesOut;
+    const auto* e = reinterpret_cast<const clap_event_note_t*>(h);
+    if (e->channel >= 0 && e->channel < 16 && g_firstNote[e->channel] < 0) g_firstNote[e->channel] = g_blockSec + h->time / g_sr;
+    if (std::getenv("NOTELOG")) std::printf("note %.4f ch %d key %d\n", g_blockSec + h->time / g_sr, e->channel + 1, e->key);
+    return true;
+}
 
 struct Buf { std::vector<uint8_t> d; size_t pos = 0; };
 static int64_t osWrite(const clap_ostream_t* s, const void* b, uint64_t n) { auto* x = static_cast<Buf*>(s->ctx); x->d.insert(x->d.end(), (const uint8_t*)b, (const uint8_t*)b + n); return (int64_t)n; }
@@ -96,6 +105,8 @@ int main(int argc, char** argv)
     std::printf("state: %zu bytes, reload %s, %s\n", a.d.size(), loaded ? "ok" : "FAILED", a.d == b.d ? "identical" : "DIFFERS");
     const int block = std::getenv("BLOCK") ? std::atoi(std::getenv("BLOCK")) : 256;
     const double sr = std::getenv("SR") ? std::atof(std::getenv("SR")) : 44100.0;
+    const double start = std::getenv("START") ? std::atof(std::getenv("START")) : 0.0;   // song position (beats) at play
+    g_sr = sr; for (double& x : g_firstNote) x = -1.0;
     p->activate(p, sr, 1, block); p->start_processing(p);
     std::vector<std::vector<float>> bufs(2 * nOut, std::vector<float>(block));
     std::vector<float*> ptrs(2 * nOut); for (size_t i = 0; i < ptrs.size(); ++i) ptrs[i] = bufs[i].data();
@@ -107,7 +118,8 @@ int main(int argc, char** argv)
     {
         clap_event_transport_t t{}; t.header.size = sizeof t; t.header.type = CLAP_EVENT_TRANSPORT; t.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
         t.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_IS_PLAYING | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
-        t.tempo = bpm; const double beats = bl * block * bpm / 60.0 / sr;
+        t.tempo = bpm; const double beats = start + bl * block * bpm / 60.0 / sr;
+        g_blockSec = (double)bl * block / sr;
         t.song_pos_beats = (clap_beattime)std::llround(beats * CLAP_BEATTIME_FACTOR); t.bar_start = (clap_beattime)std::llround(std::floor(beats / 4) * 4 * CLAP_BEATTIME_FACTOR);
         t.tsig_num = 4; t.tsig_denom = 4;
         clap_process_t pr{}; pr.steady_time = bl * block; pr.frames_count = block; pr.transport = &t;
@@ -122,6 +134,9 @@ int main(int argc, char** argv)
         }
     }
     p->stop_processing(p); p->deactivate(p); p->destroy(p); entry->deinit(); dlclose(lib);
+    if (std::getenv("NOTES"))
+        for (int c = 0; c < 16; ++c) if (g_firstNote[c] >= 0)
+            std::printf("channel %2d: first note at %.4f s (beat %.3f of the song)\n", c + 1, g_firstNote[c], start + g_firstNote[c] * bpm / 60.0);
     FILE* f = std::fopen(argv[3], "wb"); if (!f) return 1;
     const uint32_t data = (uint32_t)(pcm.size() * 2), rate = (uint32_t)sr, br = rate * 4, sz = 36 + data, f16 = 16; const uint16_t fmt = 1, ch = 2, ba = 4, bits = 16;
     std::fwrite("RIFF", 1, 4, f); std::fwrite(&sz, 4, 1, f); std::fwrite("WAVEfmt ", 1, 8, f); std::fwrite(&f16, 4, 1, f);

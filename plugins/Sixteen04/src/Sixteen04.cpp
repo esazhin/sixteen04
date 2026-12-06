@@ -698,8 +698,9 @@ public:
             w[kShape0 + 1] = 35;
             w[kStack0 + 1 * kSP + kStVoices] = 2; w[kStack0 + 1 * kSP + kStDetune] = 10; w[kSpread0 + 1] = 160;
             sends(w, 1, 0, 0, 40, 50);
-            // bus 3 sub: sine, round, sustained (tied), dry
+            // bus 3 sub: sine + a quarter saw, round, sustained (tied), dry
             voice(w, 2, kIdxWave, 0); voice(w, 2, kIdxAttack, 5); voice(w, 2, kIdxSustain, 90); voice(w, 2, kIdxRelease, 200); voice(w, 2, kIdxLevel, 85);
+            w[kStack0 + 2 * kSP + kStBlendWave] = 2; w[kStack0 + 2 * kSP + kStBlend] = 25;   // a quarter saw: it speaks on small speakers (Eugene 2026-12-06)
             sends(w, 2, 0, 0, 0, 0);
             // bus 5 pad: three saws in fifths, slow, soft, wide, lots of room
             voice(w, 4, kIdxWave, 2); voice(w, 4, kIdxAttack, 450); voice(w, 4, kIdxDecay, 900); voice(w, 4, kIdxSustain, 85); voice(w, 4, kIdxRelease, 1600);
@@ -722,6 +723,9 @@ public:
             // effects: dotted-eighth echoes, a big soft hall, a little chorus
             w[kDlTime] = 2; w[kDlFb] = 42; w[kDlRet] = 45; w[kRvSize] = 85; w[kRvDamp] = 45; w[kRvRet] = 42; w[kChRet] = 35;
             w[kVolume] *= 0.8f;
+#ifdef SIXTEEN04_DESKTOP
+            for (int b = 0; b < kBuses; ++b) w[kAnalog0 + b] = 100.0f;      // desktop: ANALOG 100 % on every bus (Eugene 2026-12-06)
+#endif
             addProgram("Dream Wings", w);
 #ifdef SIXTEEN04_DESKTOP
             // ---- desktop only: the Surge filter models (FILTER MODEL: 0 CLEAN, 1 OB 12, 2 OB 24, 3 LADDER, 4 DIODE,
@@ -1012,8 +1016,7 @@ public:
             double ppq = (t.ppqValid && !freeRun) ? t.ppqPos : ppq_ + lastBlk_;
             if (!wasPlaying_)
             {
-                for (int l = 0; l < kLines; ++l)                                     // every line starts on this downbeat
-                { Line& L = lines_[l]; L.order.restart(); setPos(l, -1); L.sentTo = ppq - 1e-9; L.wasActive = plan_.active[l]; }
+                for (int l = 0; l < kLines; ++l) { chase(l, ppq, blk); lines_[l].wasActive = plan_.active[l]; }
                 hw_ = ppq; frozen_ = 0; lastStepFrame_ = -1; lastStepUs_ = 0; dGapMin_.store(0); dGapMax_.store(0);
             }
             else
@@ -1236,6 +1239,23 @@ private:
         lastStepUs_ = nowUs;
     }
 
+    // PLAY: put line l where the song position says, as if it had run from the song's start (2026-12-06: a host
+    // position a hair past the downbeat made every line miss beat 1 and wait for its next boundary - the 1/2 bass
+    // two beats after the 1/8 lead, one step out for good; a start mid-song did the same). A boundary up to one
+    // block before the position plays now (hosts jitter); earlier ones pass silently, the order moving on.
+    void chase(int l, double ppq, double blk)
+    {
+        Line& L = lines_[l];
+        L.order.restart(); setPos(l, -1);
+        if (ppq < 0.0) { L.sentTo = ppq - 1e-9; return; }        // pre-roll: the downbeat plays when it comes
+        const double len = lineLen(l);
+        const long long kb = (long long)std::floor(ppq / len + 1e-9);   // the last boundary at or before ppq
+        const bool now = ppq - (double)kb * len < blk;
+        syncOrder(l);
+        const long long skip = (now ? kb : kb + 1) % L.order.period();
+        for (long long j = 0; j < skip; ++j) L.order.next();
+        L.sentTo = now ? (double)kb * len - 1e-9 : ppq;
+    }
     void doStep(int l)
     {
         Line& L = lines_[l];

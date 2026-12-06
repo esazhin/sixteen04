@@ -92,6 +92,7 @@ int main()
         {
             p.setProgram(prog);
             for (int b : { 0, 1, 3, 4, 5, 6, 7 }) p.set(P::kBusVoice0 + b * kVP + kIdxLevel, 0.0f);
+            p.set(P::kStack0 + 2 * kSP + kStBlend, 0.0f);                // the pure sine (the preset's saw has edges of its own)
             for (int r : { P::kDrvRet, P::kChRet, P::kDlRet, P::kRvRet }) p.set(r, 0.0f);
             std::vector<std::vector<float>> buf(24, std::vector<float>(512)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
             p.voiceOn(2, 38, 100);

@@ -147,6 +147,52 @@ int main()
         for (int s = 0; s < 8; ++s) CHECK(p->phOut_[s].load() == 0, "stop: playhead %d still lit", s + 1);
         delete p;
     }
+    {   // PLAY from anywhere (2026-12-06, Dream Wings: "page 4 starting late"): a start a hair after the downbeat made
+        // every line miss beat 1 (the 1/2 bass two beats after the 1/8 lead, a step out for good). Each line now
+        // takes its place from the song position: the step it would be on had the song played from the top.
+        auto run = [&](double start, int nBlocks, std::vector<std::vector<std::pair<long long, int>>>& fires, std::vector<int>& firstBlock) {
+            P* p = fresh();
+            int prog = -1; for (int i = 0; i < p->numPrograms(); ++i) if (std::string(p->programName(i)) == "Dream Wings") prog = i;
+            p->setProgram(prog); p->set(P::kPort, 0.0f); p->prepare(44100.0, 256);
+            std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+            fires.assign(sixteen04::kLines, {}); firstBlock.assign(sixteen04::kLines, -1);
+            std::vector<unsigned> last(sixteen04::kLines, 0);
+            for (int b = 0; b < nBlocks; ++b)
+            {
+                mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 256; c.sampleRate = 44100.0;
+                const double ppq = start + b * 256 * 138.0 / 60.0 / 44100.0;
+                c.transport.valid = c.transport.playing = c.transport.ppqValid = c.transport.tempoValid = true; c.transport.bpm = 138; c.transport.ppqPos = ppq;
+                p->process(c);
+                for (int l = 0; l < sixteen04::kLines; ++l)
+                    if (p->lines_[l].steps != last[l])
+                    {
+                        last[l] = p->lines_[l].steps;
+                        if (firstBlock[l] < 0) firstBlock[l] = b;
+                        const double len = p->lineLen(l);
+                        fires[l].push_back({ (long long)std::floor(ppq / len + 1e-9), p->lines_[l].pos });
+                    }
+            }
+            delete p;
+        };
+        std::vector<std::vector<std::pair<long long, int>>> ref, got; std::vector<int> fb0, fb;
+        run(0.0, 3000, ref, fb0);                                                   // ~40 beats from the top
+        int active = 0; for (auto& f : ref) active += !f.empty();
+        CHECK(active >= 4, "Dream Wings: %d lines played (lead, arpeggio, bass, pad expected)", active);
+        for (double start : { 0.00001, 0.01, 1.5, 34.0 })
+        {
+            run(start, 300, got, fb);
+            for (int l = 0; l < sixteen04::kLines; ++l)
+            {
+                if (ref[l].empty()) continue;
+                CHECK(!got[l].empty(), "start %.5f: line %d never played", start, l);
+                if (got[l].empty()) continue;
+                if (start < 0.02) CHECK(fb[l] == 0, "start %.5f: line %d first played in block %d, not with the downbeat", start, l, fb[l]);
+                for (auto& [k, pos] : got[l])
+                    for (auto& [kr, pr] : ref[l])
+                        if (kr == k) CHECK(pos == pr, "start %.5f: line %d boundary %lld plays step %d, from the top it is step %d", start, l, k, pos + 1, pr + 1);
+            }
+        }
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
