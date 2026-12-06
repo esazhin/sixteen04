@@ -7,6 +7,8 @@
 // Same analogue-style curves as the SDK's (fast-start attack, exponential decay / release). No allocation.
 #pragma once
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 namespace sixteen04 {
 
@@ -78,5 +80,49 @@ private:
 // Old (0.1.8 and before) decay / release numbers -> honest ones that sound the same; amp SUSTAIN level -> fader.
 inline float honestMs(float oldMs) { const float m = std::round(oldMs * (6.8124f / 9.2104f)); return m < 2.0f ? 2.0f : m; }
 inline float sustainFader(float levelPct) { return std::round(100.0f * std::sqrt(levelPct / 100.0f)); }
+
+// DECAY / RELEASE fader (Eugene 2026-12-06, second pass: "the first half is inaudible, 8-10 s takes too much"):
+// 0 % 5 ms, 10 % 22 ms, 25 % 80 ms, 50 % 400 ms, 75 % 1.5 s, 100 % 5 s - the musical range spread over the travel.
+constexpr float kTimeMinMs = 5.0f, kTimeRatio = 1000.0f, kTimeCurve = 0.66f;
+inline float faderMs(float pct)
+{
+    const float x = pct < 0.0f ? 0.0f : (pct > 100.0f ? 1.0f : pct / 100.0f);
+    return kTimeMinMs * std::pow(kTimeRatio, std::pow(x, kTimeCurve));
+}
+inline float msFader(float ms)
+{
+    if (ms <= kTimeMinMs) return 0.0f;
+    const float u = std::log(ms / kTimeMinMs) / std::log(kTimeRatio);
+    return u >= 1.0f ? 100.0f : 100.0f * std::pow(u, 1.0f / kTimeCurve);
+}
+inline std::string msText(float ms)
+{
+    char b[32];
+    if (ms < 1000.0f) std::snprintf(b, sizeof b, "%.0f ms", ms);
+    else std::snprintf(b, sizeof b, "%.1f s", ms / 1000.0f);
+    return b;
+}
+// Old (0.1.9 and before) DECAY / RELEASE numbers in ms -> the new fader position that sounds the same.
+inline float oldMsFader(float oldMs) { return std::round(msFader(honestMs(oldMs)) * 10.0f) / 10.0f; }
+
+// RESONANCE (Eugene 2026-12-06: "only makes a difference at the top"; "at high cutoff super high"):
+// the fader is even in dB - Q = 0.5 * 80^r (25 % ~ +3.5 dB, 50 % ~ +13 dB, 100 % near self-oscillation) - and above
+// 2.5 kHz the peak is eased (the ear is most sensitive there). Returns the SDK SVF's 0..1 resonance.
+inline float svfResonance(float r, float cutoffHz)
+{
+    r = r < 0.0f ? 0.0f : (r > 1.0f ? 1.0f : r);
+    float q = 0.5f * std::pow(80.0f, r);
+    if (cutoffHz > 2500.0f) q = 0.5f + (q - 0.5f) * std::sqrt(2500.0f / cutoffHz);
+    const float k = 1.0f / q;                              // SDK SVF: k = 2 - 1.98 * resonance
+    const float res = (2.0f - k) / 1.98f;
+    return res < 0.0f ? 0.0f : (res > 1.0f ? 1.0f : res);
+}
+// Old (0.1.9 and before) RESONANCE % -> the new fader % with the same Q.
+inline float oldResFader(float oldPct)
+{
+    const float q = 1.0f / (2.0f - 1.98f * oldPct / 100.0f);
+    const float r = std::log(2.0f * q) / std::log(80.0f);
+    return std::round((r < 0.0f ? 0.0f : r) * 1000.0f) / 10.0f;
+}
 
 } // namespace sixteen04

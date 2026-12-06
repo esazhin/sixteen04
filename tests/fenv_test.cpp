@@ -28,7 +28,7 @@ static double brightness(float fAtk, float fSus, int from, int to, float fDec = 
     p.set(P::kBusVoice0 + kIdxCutoff, 20.0f); p.set(P::kBusVoice0 + kIdxEnvAmt, 100.0f);
     p.set(P::kBusVoice0 + kIdxKeyTrk, 0.0f); p.set(P::kBusVoice0 + kIdxVelFilt, 0.0f); p.set(P::kBusVoice0 + kIdxRes, 0.0f);
     p.set(P::kBusVoice0 + kIdxAttack, 1.0f); p.set(P::kBusVoice0 + kIdxSustain, 100.0f);   // amp: flat on
-    p.set(P::kFEnv0 + kFeAtk, fAtk); p.set(P::kFEnv0 + kFeDec, fDec); p.set(P::kFEnv0 + kFeSus, fSus);
+    p.set(P::kFEnv0 + kFeAtk, fAtk); p.set(P::kFEnv0 + kFeDec, sixteen04::msFader(fDec)); p.set(P::kFEnv0 + kFeSus, fSus);
     std::vector<std::vector<float>> buf(24, std::vector<float>(512)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
     p.voiceOn(0, 48, 100);
     double d2 = 0, x2 = 0; float last = 0;
@@ -49,7 +49,7 @@ int main()
         for (int k = 0; k < 4; ++k)
         {   // 2026-12-06: times in honest units (both envelopes alike); filter SUSTAIN stays linear (it moves octaves)
             const float raw = kBusPresets[b][kIdxAttack + k];
-            const float want = k == kFeDec || k == kFeRel ? sixteen04::honestMs(raw) : raw;
+            const float want = k == kFeDec || k == kFeRel ? sixteen04::oldMsFader(raw) : raw;
             CHECK(p.param(P::kFEnv0 + b * kFEP + k).def == want, "bus %d filter env %d default = amp's (%g vs %g)", b + 1, k, p.param(P::kFEnv0 + b * kFEP + k).def, want);
             if (k != kFeSus) CHECK(p.param(P::kBusVoice0 + b * kVP + kIdxAttack + k).def == want, "bus %d amp env %d default", b + 1, k);
             else CHECK(p.param(P::kBusVoice0 + b * kVP + kIdxSustain).def == sixteen04::sustainFader(raw), "bus %d amp sustain fader", b + 1);

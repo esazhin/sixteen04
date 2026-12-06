@@ -313,11 +313,11 @@ public:
             auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
             addParam(mpc::choiceParam(id("wave").c_str(), nm("Wave").c_str(), { "Sine", "Triangle", "Saw", "Square", "Pulse", "Noise" }, (int)pr[kIdxWave]));
             addParam(mpc::logParam(id("attack").c_str(), nm("Attack").c_str(), 0.5f, 10000.0f, pr[kIdxAttack], "ms", 1));
-            addParam(mpc::logParam(id("decay").c_str(), nm("Decay").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxDecay]), "ms", 0));
+            addParam(mpc::floatParam(id("decay").c_str(), nm("Decay").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxDecay]), "", 1));   // shown in ms / s
             addParam(mpc::floatParam(id("sustain").c_str(), nm("Sustain").c_str(), 0.0f, 100.0f, sixteen04::sustainFader(pr[kIdxSustain]), "%", 0));   // level = fader squared
-            addParam(mpc::logParam(id("release").c_str(), nm("Release").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxRelease]), "ms", 0));
+            addParam(mpc::floatParam(id("release").c_str(), nm("Release").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxRelease]), "", 1));   // shown in ms / s
             addParam(mpc::floatParam(id("cutoff").c_str(), nm("Cutoff").c_str(), 0.0f, 100.0f, pr[kIdxCutoff], "", 1));   // log scale, shown in Hz
-            addParam(mpc::floatParam(id("res").c_str(), nm("Resonance").c_str(), 0.0f, 100.0f, pr[kIdxRes], "%", 0));
+            addParam(mpc::floatParam(id("res").c_str(), nm("Resonance").c_str(), 0.0f, 100.0f, sixteen04::oldResFader(pr[kIdxRes]), "%", 0));   // even in dB
             addParam(mpc::floatParam(id("envamt").c_str(), nm("Env Amt").c_str(), 0.0f, 100.0f, pr[kIdxEnvAmt], "%", 0));
             addParam(mpc::floatParam(id("keytrk").c_str(), nm("Key Trk").c_str(), 0.0f, 100.0f, pr[kIdxKeyTrk], "%", 0));
             addParam(mpc::floatParam(id("velflt").c_str(), nm("Vel>Filt").c_str(), 0.0f, 100.0f, pr[kIdxVelFilt], "%", 0));
@@ -383,9 +383,9 @@ public:
             auto nm = [b](const char* n) { return "B" + std::to_string(b + 1) + " " + n; };
             auto id = [b](const char* n) { return "b" + std::to_string(b + 1) + "_" + n; };
             addParam(mpc::logParam(id("fattack").c_str(), nm("F Attack").c_str(), 0.5f, 10000.0f, pr[kIdxAttack], "ms", 1));
-            addParam(mpc::logParam(id("fdecay").c_str(), nm("F Decay").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxDecay]), "ms", 0));
+            addParam(mpc::floatParam(id("fdecay").c_str(), nm("F Decay").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxDecay]), "", 1));   // shown in ms / s
             addParam(mpc::floatParam(id("fsustain").c_str(), nm("F Sustain").c_str(), 0.0f, 100.0f, pr[kIdxSustain], "%", 0));
-            addParam(mpc::logParam(id("frelease").c_str(), nm("F Release").c_str(), 2.0f, 10000.0f, sixteen04::honestMs(pr[kIdxRelease]), "ms", 0));
+            addParam(mpc::floatParam(id("frelease").c_str(), nm("F Release").c_str(), 0.0f, 100.0f, sixteen04::oldMsFader(pr[kIdxRelease]), "", 1));   // shown in ms / s
         }
         for (int b = 0; b < kBuses; ++b)
         {
@@ -448,7 +448,7 @@ public:
         auto voice = [](std::vector<float>& v, int bus, int idx, float val)
         {
             // preset numbers are written in the old units (the sound they were made with): converted here (2026-12-06)
-            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::honestMs(val) : val;
+            const float t = idx == kIdxDecay || idx == kIdxRelease ? sixteen04::oldMsFader(val) : idx == kIdxRes ? sixteen04::oldResFader(val) : val;
             v[kBusVoice0 + bus * kVP + idx] = idx == kIdxSustain ? sixteen04::sustainFader(val) : t;
             if (idx >= kIdxAttack && idx <= kIdxRelease) v[kFEnv0 + bus * kFEP + (idx - kIdxAttack)] = t;   // filter env follows
         };
@@ -699,6 +699,10 @@ public:
         if (index == kCable0 || (index > kCable0 && index < kCable0 + kJacks))
         { const int c = (int)std::lround(plain); out = c >= 0 ? colName(true, c) : "-"; return true; }
         if (index >= kPitch0 && index < kPitch0 + kSteps) { out = noteName(noteForValue(plain, base((index - kPitch0) / 16))); return true; }
+        if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP && ((index - kBusVoice0) % kVP == kIdxDecay || (index - kBusVoice0) % kVP == kIdxRelease))
+        { out = sixteen04::msText(sixteen04::faderMs(plain)); return true; }
+        if (index >= kFEnv0 && index < kFEnv0 + kBuses * kFEP && ((index - kFEnv0) % kFEP == kFeDec || (index - kFEnv0) % kFEP == kFeRel))
+        { out = sixteen04::msText(sixteen04::faderMs(plain)); return true; }
         if (index >= kStageShare0 && index < kStageShare0 + kStages)
         {   // a stage can use up to 3 buses (BUS 1, BUS 2, its stage bus): list every shared one
             const int m = (int)std::lround(plain); out.clear();
@@ -1256,7 +1260,8 @@ private:
                     const float oct = envAmt * 5.0f * fe + acc * 2.5f * ownFe[i] + keyTrack * (v.cur - 60.0f) / 12.0f + velFilt * 2.0f * (v.vel - 0.6f);
                     float fc = cutoff * std::exp2(oct);
                     fc = fc < 20.0f ? 20.0f : (fc > 18000.0f ? 18000.0f : fc);
-                    v.filt.set(fc, res); v.filtR.set(fc, res);
+                    const float sres = sixteen04::svfResonance(res, fc);
+                    v.filt.set(fc, sres); v.filtR.set(fc, sres);
                 }
                 float src = 0.0f, srcR = 0.0f;           // tones: the stack, level-compensated (srcR: spread only)
                 for (int k = 0; k < nv; ++k)
@@ -1370,9 +1375,9 @@ private:
         {
             Voice& v = voices_[b];
             const float sus = vset(b, kIdxSustain) / 100.0f;      // amp SUSTAIN: even in dB (50 % = -12 dB, 75 % = -5 dB)
-            v.env.set(vset(b, kIdxAttack), vset(b, kIdxDecay), sus * sus, vset(b, kIdxRelease));
+            v.env.set(vset(b, kIdxAttack), sixteen04::faderMs(vset(b, kIdxDecay)), sus * sus, sixteen04::faderMs(vset(b, kIdxRelease)));
             auto fe = [&](int k) { return get(kFEnv0 + b * kFEP + k); };
-            v.fenv.set(fe(kFeAtk), fe(kFeDec), fe(kFeSus) / 100.0f, fe(kFeRel));
+            v.fenv.set(fe(kFeAtk), sixteen04::faderMs(fe(kFeDec)), fe(kFeSus) / 100.0f, sixteen04::faderMs(fe(kFeRel)));
             float* a = src_[2 * b]; float* f = src_[2 * b + 1];
             for (int i = 0; i < n; ++i) { a[i] = v.env.process(); f[i] = v.fenv.process(); }
         }

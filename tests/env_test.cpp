@@ -53,6 +53,27 @@ int main()
             CHECK(std::fabs(f * f * 100.0f - lvl) < 1.2f, "SUSTAIN level %g %% -> fader %g %% -> level %.1f %%", lvl, f * 100, f * f * 100);
         }
     }
+    {   // DECAY / RELEASE fader: the musical range spread out (second pass, 2026-12-06)
+        std::printf("time fader:"); for (float f : { 0.f, 10.f, 25.f, 50.f, 75.f, 100.f }) std::printf("  %3.0f%% %s", f, sixteen04::msText(sixteen04::faderMs(f)).c_str()); std::printf("\n");
+        CHECK(sixteen04::faderMs(25) > 60 && sixteen04::faderMs(25) < 100, "25 %% ~ 80 ms (%.0f)", sixteen04::faderMs(25));
+        CHECK(sixteen04::faderMs(50) > 300 && sixteen04::faderMs(50) < 500, "50 %% ~ 400 ms (%.0f)", sixteen04::faderMs(50));
+        CHECK(sixteen04::faderMs(100) < 5001 && sixteen04::faderMs(0) >= 5, "5 ms .. 5 s");
+        for (float ms : { 10.f, 80.f, 400.f, 2000.f }) CHECK(std::fabs(sixteen04::faderMs(sixteen04::msFader(ms)) - ms) < 0.01f * ms, "fader <-> ms round trip %g", ms);
+        for (float old : { 120.f, 150.f, 250.f, 600.f, 900.f })   // presets keep their sound
+        { const float now = sixteen04::faderMs(sixteen04::oldMsFader(old)), want = sixteen04::honestMs(old);
+          CHECK(std::fabs(now - want) < 0.03f * want, "preset %g ms: %.1f vs %.1f", old, now, want); }
+    }
+    {   // RESONANCE: even in dB over the fader (peak of the low-pass at the cutoff = Q)
+        auto qOf = [](float r, float fc) { const float res = sixteen04::svfResonance(r, fc); return 1.0f / (2.0f - 1.98f * res); };
+        std::printf("resonance @1 kHz:"); for (float r : { 0.f, .25f, .5f, .75f, 1.f }) std::printf("  %3.0f%% %+.1f dB", r * 100, 20 * std::log10(qOf(r, 1000) / 0.5f)); std::printf("\n");
+        const float d1 = 20 * std::log10(qOf(.5f, 1000) / qOf(.25f, 1000)), d2 = 20 * std::log10(qOf(.75f, 1000) / qOf(.5f, 1000));
+        CHECK(std::fabs(d1 - d2) < 1.0f && d1 > 6.0f, "each quarter adds the same dB (%.1f, %.1f)", d1, d2);
+        CHECK(qOf(.25f, 1000) > 1.2f, "a quarter is already audible (Q %.2f)", qOf(.25f, 1000));
+        CHECK(qOf(.6f, 10000) < 0.6f * qOf(.6f, 1000), "eased high up (Q %.1f at 10 kHz vs %.1f at 1 kHz)", qOf(.6f, 10000), qOf(.6f, 1000));
+        for (float old : { 0.f, 30.f, 45.f, 75.f, 95.f })     // presets keep their Q (below 2.5 kHz)
+        { const float want = 1.0f / (2.0f - 1.98f * old / 100.0f), now = qOf(sixteen04::oldResFader(old) / 100.0f, 1000);
+          CHECK(std::fabs(now - want) < 0.03f * want, "preset resonance %g %%: Q %.2f vs %.2f", old, now, want); }
+    }
     std::printf(fails ? "env_test FAILED (%d failures)\n" : "env_test OK (0 failures)\n", fails);
     return fails ? 1 : 0;
 }
