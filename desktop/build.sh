@@ -25,6 +25,7 @@ if [ "$1" = "tools" ]; then
   $CXX -std=c++20 -O1 -I"$E/clap/include" "$D/tools/clap_host.cpp" -o "$B/clap_host" -ldl
   $CXX -std=c++20 -O1 -I"$E/clap/include" $(pkg-config --cflags cairo x11) "$D/tools/gui_test.cpp" -o "$B/gui_test" $(pkg-config --libs cairo x11) -ldl -lpthread
   cxx -std=c++20 -O1 -march=x86-64-v2 "$D/tools/skin_png.cpp" "$B/skin_blob.S" -o "$B/skin_png" $LIBS
+  cxx -std=c++20 -O1 -march=x86-64-v2 "$D/tools/text_test.cpp" "$B/skin_blob.S" -o "$B/text_test" $LIBS
   echo "built the tools"
 fi
 if [ "$1" = "install" ]; then mkdir -p "$HOME/.clap" && cp "$B/Sixteen04.clap" "$HOME/.clap/" && echo "installed to ~/.clap"; fi

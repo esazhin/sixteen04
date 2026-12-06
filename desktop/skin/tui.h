@@ -956,12 +956,16 @@ private:
         if (te.x_advance > w && w > 0)
         {
             sx = std::max(0.7, w / te.x_advance);
-            while (te.x_advance * sx > w && t.size() > 1)
+            static const std::string ell = "\xe2\x80\xa6";
+            while (te.x_advance * sx > w && t.size() > ell.size())
             {
-                do t.pop_back(); while (!t.empty() && ((unsigned char)t.back() & 0xC0) == 0x80);
-                if (!t.empty()) t.pop_back();
-                t += "\xe2\x80\xa6"; cairo_text_extents(cr, t.c_str(), &te);
-                if (t.size() <= 4) break;
+                // drop the ellipsis added last time, then one whole UTF-8 character, then add the ellipsis again
+                // (the text must get shorter every pass, or this never ends)
+                if (t.size() >= ell.size() && t.compare(t.size() - ell.size(), ell.size(), ell) == 0) t.resize(t.size() - ell.size());
+                if (t.empty()) break;
+                while (t.size() > 1 && ((unsigned char)t.back() & 0xC0) == 0x80) t.pop_back();
+                t.pop_back();
+                t += ell; cairo_text_extents(cr, t.c_str(), &te);
             }
         }
         const double tw = te.x_advance * sx;
