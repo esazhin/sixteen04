@@ -819,6 +819,9 @@ public:
                 voice(c, 0, kIdxKeyTrk, 40);
                 c[kStack0 + 0 * kSP + kStVoices] = 16; c[kStack0 + 0 * kSP + kStDetune] = 18; c[kSpread0 + 0] = 160;
                 c[kFModel0 + 0] = 2; c[kAnalog0 + 0] = 45;                   // OB 24, ANALOG 45 %
+                // Eugene 2026-12-07: cutoff up to 2.8 kHz and a 40 % PULSE blend under the saw: "a nice lush sound"
+                c[kBusVoice0 + kIdxCutoff] = 72.5f;                          // (new units: 60 Hz * 200^(pct/100) = 2.8 kHz)
+                c[kStack0 + 0 * kSP + kStBlendWave] = 4; c[kStack0 + 0 * kSP + kStBlend] = 40;   // PULSE, 40 %
                 sends(c, 0, 0, 10, 0, 22);
                 c[kRvSize] = 60; c[kRvRet] = 35; c[kChRet] = 30;
                 addProgram("Sixteen Voices", c);
