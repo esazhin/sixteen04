@@ -313,7 +313,9 @@ public:
         kCopy0,                             // per stage: COPY (momentary; the engine keeps the source)
         kPaste0 = kCopy0 + kStages,         // per stage: PASTE (momentary)
         kCopyState0 = kPaste0 + kStages,    // per stage, display: 0 = COPY, 1 = the copied stage (COPY lit), 2 = PASTE shown
-        kNumParams = kCopyState0 + kStages
+        kCellView0 = kCopyState0 + kStages, // OUT matrix, per stage s and bus b (s * 8 + b), display: (the stage's line-3 bus)
+                                            //   + 2 * (0 not played / 1 the stage plays there / 2 ... and another part too)
+        kNumParams = kCellView0 + kStages * kBuses
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -486,6 +488,9 @@ public:
             for (int s = 0; s < kStages; ++s) quiet(mpc::boolParam(n1("copy%d", s).c_str(), n1("S%d Copy", s).c_str(), false));
             for (int s = 0; s < kStages; ++s) quiet(mpc::boolParam(n1("paste%d", s).c_str(), n1("S%d Paste", s).c_str(), false));
             for (int s = 0; s < kStages; ++s) quiet(mpc::intParam(n1("copystate%d", s).c_str(), n1("S%d Copy State", s).c_str(), 0, 2, 0));
+            for (int k = 0; k < kStages * kBuses; ++k)
+                quiet(mpc::intParam(("cell" + std::to_string(k / kBuses + 1) + "_" + std::to_string(k % kBuses + 1)).c_str(),
+                                    ("S" + std::to_string(k / kBuses + 1) + " Bus " + std::to_string(k % kBuses + 1) + " View").c_str(), 0, 5, 0));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
@@ -1220,7 +1225,7 @@ private:
     // Which buses each stage shares with ANOTHER part (line): a bit mask, bit b = bus b+1. One voice per bus: two parts on a bus cut each other
     // off (Eugene 2026-12-05: TIEd pad notes on the theme's bus "stop instead of tie"). Counts only steps that can
     // sound: in the plan, before the line's first RESET, not SKIP / REST, not muted. Pure: params in, nothing changed.
-    void sharedBuses(int out[kStages]) const
+    void sharedBuses(int out[kStages], int* played = nullptr) const   // played: per stage, the buses its steps sound on
     {
         bool lane[kPages], alone[kStages], use[kPages];
         for (int p = 0; p < kPages; ++p) { lane[p] = getInt(kPageLane0 + p) == 1; use[p] = getBool(kPageUse0 + p); }
@@ -1244,9 +1249,11 @@ private:
         for (int st = 0; st < kStages; ++st)
         {
             out[st] = 0;
+            if (played) played[st] = 0;
             for (int i = st * 8; i < st * 8 + 8; ++i)
             {
                 if (stepBus[i] < 0) continue;
+                if (played) played[st] |= 1 << stepBus[i];
                 for (int l = 0; l < kLines; ++l)
                     if (l != pl.lineOf[i] && (lineBuses[l] >> stepBus[i] & 1u)) { out[st] |= 1 << stepBus[i]; break; }
             }
@@ -2054,9 +2061,14 @@ private:
             }
             // 2b. shared-bus warnings per stage
             {
-                int sh[kStages]; sharedBuses(sh);
+                int sh[kStages], pl[kStages]; sharedBuses(sh, pl);
                 for (int st = 0; st < kStages; ++st)
+                {
                     if (sh[st] != getInt(kStageShare0 + st)) { set(kStageShare0 + st, (float)sh[st]); notifyHostParameterChanged(kStageShare0 + st); }
+                    for (int b = 0; b < kBuses; ++b)                  // the OUT page's matrix square
+                        setN(kCellView0 + st * kBuses + b, (float)((getInt(kStageBus0 + st) == b ? 1 : 0)
+                                                                   + 2 * ((sh[st] >> b & 1) ? 2 : (pl[st] >> b & 1) ? 1 : 0)));
+                }
             }
             // 3. note names under the faders follow Quantize / Base Note
             const int bases = base(0) + 128 * (base(1) + 128 * (base(2) + 128 * base(3)));   // any page's base moved

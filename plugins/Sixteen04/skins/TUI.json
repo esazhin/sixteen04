@@ -38086,7 +38086,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "427.5 566 88 28"
+                                "bounds": "427.5 566 150 28"
                             }
                         },
                         {
@@ -38338,7 +38338,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "923.5 566 88 28"
+                                "bounds": "923.5 566 100 28"
                             }
                         },
                         {
@@ -47151,7 +47151,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "427.5 566 88 28"
+                                "bounds": "427.5 566 150 28"
                             }
                         },
                         {
@@ -47403,7 +47403,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "923.5 566 88 28"
+                                "bounds": "923.5 566 100 28"
                             }
                         },
                         {
@@ -56216,7 +56216,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "427.5 566 88 28"
+                                "bounds": "427.5 566 150 28"
                             }
                         },
                         {
@@ -56468,7 +56468,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "923.5 566 88 28"
+                                "bounds": "923.5 566 100 28"
                             }
                         },
                         {
@@ -65281,7 +65281,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "427.5 566 88 28"
+                                "bounds": "427.5 566 150 28"
                             }
                         },
                         {
@@ -65533,7 +65533,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "923.5 566 88 28"
+                                "bounds": "923.5 566 100 28"
                             }
                         },
                         {
@@ -107461,12 +107461,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1289"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107490,12 +107518,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1290"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107519,12 +107575,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1291"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107548,12 +107632,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1292"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107577,12 +107689,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1293"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107606,12 +107746,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1294"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107635,12 +107803,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1295"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107664,12 +107860,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 0 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1296"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 136 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 0 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 58",
@@ -107722,12 +107946,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1297"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107751,12 +108003,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1298"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107780,12 +108060,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1299"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107809,12 +108117,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1300"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107838,12 +108174,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1301"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107867,12 +108231,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1302"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107896,12 +108288,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1303"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107925,12 +108345,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 1 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1304"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 192 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 1 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 59",
@@ -107983,12 +108431,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1305"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108012,12 +108488,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1306"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108041,12 +108545,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1307"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108070,12 +108602,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1308"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108099,12 +108659,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1309"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108128,12 +108716,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1310"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108157,12 +108773,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1311"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108186,12 +108830,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 2 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1312"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 248 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 2 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 60",
@@ -108244,12 +108916,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1313"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108273,12 +108973,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1314"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108302,12 +109030,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1315"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108331,12 +109087,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1316"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108360,12 +109144,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1317"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108389,12 +109201,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1318"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108418,12 +109258,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1319"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108447,12 +109315,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 3 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1320"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 304 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 3 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 61",
@@ -108505,12 +109401,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1321"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108534,12 +109458,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1322"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108563,12 +109515,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1323"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108592,12 +109572,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1324"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108621,12 +109629,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1325"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108650,12 +109686,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1326"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108679,12 +109743,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1327"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108708,12 +109800,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 4 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1328"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 360 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 4 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 62",
@@ -108766,12 +109886,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1329"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108795,12 +109943,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1330"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108824,12 +110000,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1331"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108853,12 +110057,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1332"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108882,12 +110114,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1333"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108911,12 +110171,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1334"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108940,12 +110228,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1335"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -108969,12 +110285,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 5 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1336"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 416 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 5 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 63",
@@ -109027,12 +110371,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1337"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109056,12 +110428,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1338"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109085,12 +110485,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1339"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109114,12 +110542,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1340"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109143,12 +110599,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1341"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109172,12 +110656,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1342"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109201,12 +110713,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1343"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109230,12 +110770,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 6 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1344"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 472 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 6 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 64",
@@ -109288,12 +110856,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 0 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell0.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1345"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "84 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 0",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell0_on.png",
-                                    "offImage": "ocell0_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 0,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109317,12 +110913,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 1 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell1.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1346"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "134 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 1",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell1_on.png",
-                                    "offImage": "ocell1_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 1,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109346,12 +110970,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 2 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell2.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1347"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "184 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 2",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell2_on.png",
-                                    "offImage": "ocell2_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 2,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109375,12 +111027,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 3 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell3.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1348"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "234 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 3",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell3_on.png",
-                                    "offImage": "ocell3_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 3,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109404,12 +111084,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 4 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell4.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1349"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "284 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 4",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell4_on.png",
-                                    "offImage": "ocell4_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 4,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109433,12 +111141,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 5 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell5.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1350"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "334 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 5",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell5_on.png",
-                                    "offImage": "ocell5_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 5,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109462,12 +111198,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 6 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell6.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1351"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "384 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 6",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell6_on.png",
-                                    "offImage": "ocell6_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 6,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",
@@ -109491,12 +111255,40 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
+                                "name": "stage 7 bus 7 view",
+                                "type": "Image",
+                                "data": {
+                                    "version": 2,
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "ocell7.png",
+                                    "numFrames": 6,
+                                    "handleName": "Parameter 1352"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "434 528 46 42"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
                                 "name": "stage 7 bus 7",
                                 "type": "Button",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "ocell7_on.png",
-                                    "offImage": "ocell7_off.png",
+                                    "onImage": "ocellhit_on.png",
+                                    "offImage": "ocellhit_off.png",
                                     "buttonId": 7,
                                     "numButtonsInGroup": 8,
                                     "handleName": "Parameter 65",

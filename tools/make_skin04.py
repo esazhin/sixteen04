@@ -60,6 +60,7 @@ P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the neares
 P_NOTEIN0 = (1260 if "--desktop" in sys.argv else 1252) + 8
 P_NOTESTEP, P_COPY0 = P_NOTEIN0 + 4, P_NOTEIN0 + 5
 P_PASTE0, P_COPYSTATE0 = P_COPY0 + 8, P_COPY0 + 16
+P_CELLVIEW0 = P_COPYSTATE0 + 8    # OUT matrix square per stage * 8 + bus: line-3 bus + 2 * (0 / played / shared)
 NUM_PARAMS = 1252
 # A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
 # In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
@@ -471,7 +472,7 @@ def seq_tab(local_defs, page):
             if kind == "mute":                                # after MUTE: red "SHARES BUS n" when two parts use one bus
                 kids.append(entry(f"stage {st+1} share", "Label",
                                   {"version": 1, "textStyle": text_style(14, "ffff3b30", "SemiBold", "left verticallyCentred"),
-                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHARE + st}"}, (x0 + dx + w + 4, STAGE_Y - 2, 88, 28)))
+                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHARE + st}"}, (x0 + dx + w + 4, STAGE_Y - 2, 150 if k == 0 else 100, 28)))
             img = f"stage{st+1}_rnd" if kind == "rnd" else kind
             kids.append(entry(f"stage {st+1} {kind}", "Button",
                               {"version": 2, "onImage": f"{img}_on.png", "offImage": f"{img}_off.png", "buttonId": 1,
@@ -651,19 +652,24 @@ def make_out_images(o):
     # globals, above the sections
     for x, t in ((560, "OUTPUTS"), (780, "MIDI OUT"), (960, "VOICES")):
         d.text((x, 56), t, font=font(11), fill=ORANGE)
-    notes = [("Tap a square: the bus of that stage's line 3 (lines 1 and 2 always play buses 1 and 2). ", GREY),
+    notes = [("Tap a square: the bus of the stage's line 3 (lines 1 / 2 play buses 1 / 2).  Filled = that bus;  outlined = its notes play there;  red = shared with another part.", GREY),
              ("SET > OUTPUTS SEPARATE: bus n plays on output pair n.   VOICE off: MIDI only.", GREY)]
     for j, (t, col) in enumerate(notes):
         d.text((24, 595 + 11 * j), t, font=font(10, bold=False), fill=col)
     im.save(o("bg_out.png"))
-    for b in range(8):                                     # matrix cells: lit = the stage's bus
-        for on in (True, False):
-            c = Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)); d = ImageDraw.Draw(c)
-            col = ORANGE
-            d.rounded_rectangle([0, 0, OUT_CELL_W - 1, 41], 5, fill=(col + (255,)) if on else (30, 29, 30, 255),
-                                outline=(255, 255, 255, 255) if on else (80, 78, 76, 255), width=2 if on else 1)
-            text_c(d, (OUT_CELL_W / 2, 11), str(b + 1), font(16), (255, 255, 255, 255) if on else (110, 106, 100, 255))
-            c.save(o(f"ocell{b}_{'on' if on else 'off'}.png"))
+    AMBER, RED = (255, 176, 32), (230, 40, 30)
+    for b in range(8):      # matrix squares, 6 frames: sel (the stage's line-3 bus) + 2 * use (0 silent, 1 played, 2 shared)
+        st_ = Image.new("RGBA", (OUT_CELL_W, 42 * 6), (0, 0, 0, 0)); d = ImageDraw.Draw(st_)
+        for f in range(6):
+            sel, use = f % 2, f // 2
+            y = 42 * f
+            fill = (RED if use == 2 else ORANGE) if sel else (30, 29, 30)
+            line = (255, 255, 255) if sel else (AMBER if use == 1 else RED if use == 2 else (80, 78, 76))
+            d.rounded_rectangle([0, y, OUT_CELL_W - 1, y + 41], 5, fill=fill + (255,), outline=line + (255,), width=3 if (sel or use) else 1)
+            tc = (255, 255, 255) if sel else (AMBER if use == 1 else RED if use == 2 else (110, 106, 100))
+            text_c(d, (OUT_CELL_W / 2, y + 11), str(b + 1), font(16), tc + (255,))
+        st_.save(o(f"ocell{b}.png"))
+    Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_on.png")); Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_off.png"))
     make_button(o("omute_on.png"), 58, 42, "MUTE", True, colour=(225, 40, 30), fs=13); make_button(o("omute_off.png"), 58, 42, "MUTE", False, fs=13)
     make_button(o("ovoice_on.png"), 74, 40, "VOICE", True, colour=(86, 200, 90), fs=14); make_button(o("ovoice_off.png"), 74, 40, "MIDI ONLY", False, fs=11)
     make_button(o("olock_on.png"), 104, 36, "LOCKED", True, fs=13); make_button(o("olock_off.png"), 104, 36, "LOCK", False, fs=13)
@@ -690,8 +696,10 @@ def out_tab():
     kids = [entry("background", "Image", image("bg_out.png"), (0, 0, 1280, 628))]
     for st in range(8):
         y = out_row_y(st)
-        for b in range(8):
-            kids.append(button(f"stage {st} bus {b}", P_STAGEBUS + st, b, 8, f"ocell{b}", (OUT_CELL_X + b * OUT_CELL_P, y, OUT_CELL_W, 42)))
+        for b in range(8):                                # the square's look: engine-drawn; the button on top is only the tap
+            r = (OUT_CELL_X + b * OUT_CELL_P, y, OUT_CELL_W, 42)
+            kids.append(entry(f"stage {st} bus {b} view", "Image", image(f"ocell{b}.png", 6, f"Parameter {P_CELLVIEW0 + 8 * st + b}"), r))
+            kids.append(button(f"stage {st} bus {b}", P_STAGEBUS + st, b, 8, "ocellhit", r))
         kids.append(button(f"stage {st} mute", P_SMUTE + st, 1, 1, "omute", (OUT_A[1] - 64, y, 58, 42)))
     for b in range(8):
         y = out_row_y(b)
