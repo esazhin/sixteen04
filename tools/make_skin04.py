@@ -409,7 +409,7 @@ def seq_tab(local_defs, page):
         local_defs.append({"key": f"caps{g+1}", "value": cdef})
         kids.append(entry(f"caps {g+1}", f"caps{g+1}", {"version": 1, "handleName": "Data"}, rect,
                           remap=[{"key": "Data", "value": f"Parameter {P_SHOWN0 + g}"}]))
-        inner = []                                        # the fader you touch: a faint ghost where the finger is
+        inner = []                                        # the fader you touch: invisible; the cap above shows the note
         for q in (0, 1, 2):
             inner.append(entry(f"fader q{q}", "Slider", fader("cap_ghost.png", fader_handle(g, q)), (0, 0, rect[2], rect[3]),
                                hide=quant_only(q)))
@@ -1204,9 +1204,9 @@ def main():
     for pg in range(PAGES):
         make_background(o(f"bg_seq{pg+1}.png"), pg)
     make_cap(o("cap_white.png"), False); make_cap(o("cap_blue.png"), True)
-    gh = Image.new("RGBA", (CAP_W + 16, CAP_H + 16), (0, 0, 0, 0)); d = ImageDraw.Draw(gh)   # the touched fader: a ghost
-    d.rounded_rectangle([8, 8, 8 + CAP_W - 1, 8 + CAP_H - 1], 3, outline=(255, 255, 255, 110), width=2)
-    gh.save(o("cap_ghost.png"))
+    # the touched fader's own thumb: invisible (Eugene 2026-12-07: its faint outline peeked out above / below the cap,
+    # which sits on the nearest note, and looked like a glitch). Same size, so the touch area is unchanged.
+    Image.new("RGBA", (CAP_W + 16, CAP_H + 16), (0, 0, 0, 0)).save(o("cap_ghost.png"))
     for b in range(8):
         make_fader_background(o(f"bg_voice{b+1}.png"), f"VOICE  -  BUS {b+1}", VOICE_LAYOUT,
                               "Each bus has its own voice; press VOICE again for the next bus.   AMP ENV shapes the level, FILTER ENV drives ENV AMT.   SENDS: the FX page.",
