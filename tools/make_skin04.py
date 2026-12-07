@@ -57,8 +57,8 @@ P_SHAPE0 = 1081                   # per bus: SHAPE
 P_OUTROLE0, P_INROLE0, P_SELTYPE, P_SELITEM, P_SHOWSW = 1089, 1137, 1185, 1186, 1187   # PATCH: roles, TYPE / ITEM, back view
 P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the nearest tick while quantized)
 NUM_PARAMS = 1252
-# A jack's name opens its role: the desktop's full list (double click), the MPC's knob pop-up (tap; turn the encoder):
-# the MPC's full-screen list stayed empty and a double tap did nothing on the Live III (Eugene 2026-12-07). See PATCH_LAYOUTS.
+# A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
+# In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
 OUT_GROUPS = [("ENVELOPE", 0, 16), ("LFO", 16, 8), ("PADS", 24, 3), ("CLOCK", 27, 5), ("PAGES", 32, 16), ("STAGES", 48, 16),
               ("BUS GATE", 64, 8), ("BUS NOTE", 72, 8)]
 def out_role_name(s): return jack_name(True, s) if s < 64 else ("GATE " if s < 72 else "NOTE ") + str(s % 8 + 1)
@@ -103,9 +103,9 @@ PATCH_LIVE_ROWS = 4
 #   role_tap: the gesture on a jack's name that opens role_popup (the MPC's menu overlay opens empty for plugins)
 PATCH_LAYOUTS = {
     "desktop": dict(panel="side", x0=140, pitch=74, row_y0=86, row_h=133, jack=36, name_fs=13, src_fs=12, src_inline=False,
-                    legend=110, right=1010, role_tap="Double Click", role_popup="menu overlay"),
+                    legend=110, right=1010, role_tap="Mouse Down", role_popup="menu overlay"),
     "mpc":     dict(panel="top", x0=136, pitch=97, row_y0=100, row_h=128, jack=28, name_fs=22, src_fs=15, src_inline=True,
-                    legend=60, right=1256, role_tap="Mouse Down", role_popup="knob overlay"),
+                    legend=60, right=1256, role_tap="Mouse Down", role_popup="menu overlay"),
 }
 PL = PATCH_LAYOUTS["desktop" if DESKTOP else "mpc"]
 PJ_X0, PJ_PITCH, PROW_Y0, PROW_H, JACK, NAME_FS = PL["x0"], PL["pitch"], PL["row_y0"], PL["row_h"], PL["jack"], PL["name_fs"]
@@ -1050,7 +1050,7 @@ def make_patch_images(o):
         d.text((X, SP["switch"]), "SWITCH", font=font(10), fill=ORANGE)
         d.text((X, SP["colour"]), "CABLE COLOUR", font=font(10), fill=ORANGE)
         help_ = [("OUT = where a signal comes from.", AMBER), ("IN = what it controls.", SKY), ("Tap OUT then IN, or IN then OUT;", GREY),
-                 ("same kind twice = cancel.", GREY), ("Double tap a name: change the jack.", GREY), ("N off once either jack is used,", GREY),
+                 ("same kind twice = cancel.", GREY), ("Tap a name: change the jack.", GREY), ("N off once either jack is used,", GREY),
                  ("H only when its IN is, T never.", GREY)]
         for j, (t, col) in enumerate(help_):
             d.text((X, SP["help"] + 13 * j), t, font=font(10, bold=False), fill=col)

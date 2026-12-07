@@ -315,14 +315,14 @@
                                 "onAction": "Mouse Down",
                                 "handler": "Show Overlay",
                                 "handleName": "Data",
-                                "additionalData": "knob overlay"
+                                "additionalData": "menu overlay"
                             },
                             {
                                 "version": 1,
                                 "onAction": "Enter Pressed",
                                 "handler": "Show Overlay",
                                 "handleName": "Data",
-                                "additionalData": "knob overlay"
+                                "additionalData": "menu overlay"
                             }
                         ],
                         "backgroundData": {

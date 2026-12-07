@@ -312,7 +312,7 @@
                         "actions": [
                             {
                                 "version": 1,
-                                "onAction": "Double Click",
+                                "onAction": "Mouse Down",
                                 "handler": "Show Overlay",
                                 "handleName": "Data",
                                 "additionalData": "menu overlay"
