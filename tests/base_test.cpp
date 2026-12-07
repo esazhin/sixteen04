@@ -98,6 +98,28 @@ int main()
     }
     CHECK(sent.size() > 32 && sent[0] == 60 && sent[16] == 36 && sent[17] == 40 && sent[32] == 60,
           "chained pages should play page 2 two octaves down (%d %d %d %d)", sent[0], sent[16], sent[17], sent[32]);
+    {   // 0.3.0 FOLLOW FEEDBACK: each note played becomes the next FOLLOW key -> a rising pattern climbs, stays in C1..C7,
+        // and NORMAL (or Follow Off) leaves the base alone.
+        for (int fb : { 0, 1 })
+        {
+            P q; q.set(P::kPort, 0.0f); q.set(P::kFollow, 1); q.set(P::kFollowFb, (float)fb);
+            for (int i = 0; i < 16; ++i) q.set(P::kPitch0 + i, i % 2 ? 4.0f / 24.0f : 0.0f);   // 0, +4, 0, +4 ... (2 OCT)
+            q.prepare(44100.0, 256);
+            std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+            std::vector<int> notes; unsigned last = 0;
+            for (int b = 0; b < 3000; ++b)
+            {
+                mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 256; c.sampleRate = 44100.0;
+                c.transport.valid = c.transport.playing = c.transport.ppqValid = c.transport.tempoValid = true; c.transport.bpm = 120; c.transport.ppqPos = b * 256 * 2.0 / 44100.0;
+                q.process(c);
+                if (q.lines_[0].steps != last) { last = q.lines_[0].steps; notes.push_back(q.lines_[0].note); }
+            }
+            int lo = 999, hi = -1, ups = 0;
+            for (size_t i = 0; i < notes.size(); ++i) { lo = std::min(lo, notes[i]); hi = std::max(hi, notes[i]); if (i && notes[i] > notes[i - 1]) ++ups; }
+            if (fb) CHECK(hi - lo >= 24 && lo >= 24 && hi <= 96 + 24, "FEEDBACK: climbs and wraps (%d..%d, %zu notes)", lo, hi, notes.size());
+            else    CHECK(hi - lo == 4, "NORMAL: the pattern stays put (%d..%d)", lo, hi);
+        }
+    }
     std::printf(fails ? "FAIL\n" : "PASS\n");
     return fails ? 1 : 0;
 }

@@ -27,8 +27,13 @@
 #include "dsp/math.h"
 #include "dsp/noise.h"
 #include "dsp/biquad.h"
-#ifdef SIXTEEN04_DESKTOP
-#include "hq_dsp.h"           // desktop (CLAP) build: Surge's filters and effects (GPL-3.0), see desktop/
+#if defined(SIXTEEN04_DESKTOP) && !defined(SIXTEEN04_HQ)
+#define SIXTEEN04_HQ 1
+#endif
+#ifdef SIXTEEN04_HQ
+// HQ-capable build (desktop CLAP always; the MPC since 0.3.0 via tools/build_mpc.py): Surge's filters and effects
+// (GPL-3.0), see desktop/hq_dsp.h. QUALITY (a parameter) picks them at run time: ECO = the plain engine below.
+#include "hq_dsp.h"
 using MainFilter = sixteen04hq::Filter;
 using FxDelay = sixteen04hq::Delay;
 using FxReverb = sixteen04hq::Reverb;
@@ -84,12 +89,15 @@ inline float stackPan(int k, int nv, float s)
 // Per-bus voice STACK (Eugene 2026-12-05): up to 8 oscillators per bus; voice k plays the note + k x INTERVAL
 // semitones ("climb": +12 octave towers, +7 stacked fifths), DETUNE spreads them in cents; every voice plays the
 // same blend of the main WAVE and the BLEND WAVE (BLEND = how much of the second).
-#ifdef SIXTEEN04_DESKTOP
-constexpr int kSP = 5, kMaxStack = 16;                  // desktop: 16, like a UB-Xa in unison (the MPC: 8)
+#ifdef SIXTEEN04_HQ
+constexpr int kSP = 5, kMaxStack = 16;                  // HQ builds: 16, like a UB-Xa in unison (ECO caps at 8)
 #else
 constexpr int kSP = 5, kMaxStack = 8;
 #endif
-#ifdef SIXTEEN04_DESKTOP
+const char* const kVoiceCapNames[3] = { "4", "8", "16" };
+const char* const kVersionText = "0.3.0";
+const std::vector<std::string> kModelNames = { "CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE" };
+#ifdef SIXTEEN04_HQ
 using StackFilter = sixteen04hq::StackFilter;           // a filter per stack voice: the chosen Surge model, 4 voices per SIMD
 #else
 // The MPC's filter per stack voice (2026-12-06, ANALOG on the MPC): one SDK SVF each - the same calls as the
@@ -319,7 +327,15 @@ public:
                                             //   + 2 * (0 not played / 1 the stage plays there / 2 ... and another part too)
         kDlSync = kCellView0 + kStages * kBuses,   // DELAY: SYNC (TIME = note lengths) / FREE (FREE TIME in ms, down to 0.2 ms:
         kDlFree,                            //   with high feedback the delay rings at a pitch, a resonator) (0.3.0)
+        kFollowFb,                          // FOLLOW MODE: NORMAL / FEEDBACK (each note played becomes the next FOLLOW key) (0.3.0)
+        kQuality,                           // QUALITY: ECO (the MPC default) / HQ (desktop default): Surge filter models + FX,
+        kMaxVoices,                         //   16 stack voices; MAX VOICES per bus 4 / 8 / 16 (ECO: at most 8) (0.3.0)
+#ifdef SIXTEEN04_DESKTOP
         kNumParams
+#else
+        kFModel0,                           // the MPC's FILTER MODEL per bus (0.3.0; the desktop has it before ANALOG)
+        kNumParams = kFModel0 + kBuses
+#endif
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -483,7 +499,7 @@ public:
             quiet(mpc::boolParam("showswitches", "Show Switches", false));
             for (int i = 0; i < kSteps; ++i) quiet(mpc::floatParam(n1("pshown%d", i).c_str(), n1("Shown %d", i).c_str(), 0.0f, 1.0f, 0.0f));
 #ifdef SIXTEEN04_DESKTOP
-            for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), sixteen04hq::modelNames(), 0));
+            for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), kModelNames, 0));
 #endif
             for (int b = 0; b < kBuses; ++b) addParam(mpc::floatParam(n1("analog%d", b).c_str(), n1("B%d Analog", b).c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
             for (int p = 0; p < kPages; ++p) quiet(mpc::boolParam(n1("notein%d", p).c_str(), n1("P%d Note Entry", p).c_str(), false));
@@ -498,10 +514,19 @@ public:
         }
         addParam(mpc::choiceParam("dlsync", "Delay Sync", { "Sync", "Free" }, 0));
         addParam(mpc::floatParam("dlfree", "Delay Free Time", 0.0f, 100.0f, 62.0f));   // 0.2 ms * 10000^(v/100): 50 = 20 ms
+        addParam(mpc::choiceParam("followfb", "Follow Mode", { "Normal", "Feedback" }, 0));
+#ifdef SIXTEEN04_DESKTOP
+        addParam(mpc::choiceParam("quality", "Quality", { "ECO", "HQ" }, 1));
+        addParam(mpc::choiceParam("maxvoices", "Max Voices", { "4", "8", "16" }, 2));
+#else
+        addParam(mpc::choiceParam("quality", "Quality", { "ECO", "HQ" }, 0));
+        addParam(mpc::choiceParam("maxvoices", "Max Voices", { "4", "8", "16" }, 1));
+        for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), kModelNames, 0));
+#endif
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
         for (long long& t : sentOffAt_) t = -1;
-        drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f); comb_.prepare(44100.0f);   // until prepare()
+        drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f); comb_.prepare(44100.0f); reverbEco_.prepare(44100.0f);   // until prepare()
 #ifndef SIXTEEN04_DESKTOP
         port_.open("Sixteen04", "Out");                     // (desktop: notes go to the host's note output instead)
 #endif
@@ -530,9 +555,9 @@ public:
             v[kBusVoice0 + bus * kVP + idx] = idx == kIdxSustain ? sixteen04::sustainFader(val) : t;
             if (idx >= kIdxAttack && idx <= kIdxRelease) v[kFEnv0 + bus * kFEP + (idx - kIdxAttack)] = t;   // filter env follows
         };
+        [[maybe_unused]] auto rest = [](std::vector<float>& v, int g) { v[kCtlOn0 + g] = 1; v[kCtl0 + g] = 2; };   // (desktop presets)
         auto sends = [&](std::vector<float>& v, int bus, float drv, float cho, float dly, float rev)
         { voice(v, bus, kIdxSend1, drv); voice(v, bus, kIdxSend2, cho); voice(v, bus, kIdxSend3, dly); voice(v, bus, kIdxSend4, rev); };
-        auto rest = [](std::vector<float>& v, int g) { v[kCtlOn0 + g] = 1; v[kCtl0 + g] = 2; };
         // Defaults (Eugene 2026-12-05): sends 0 %, returns 50 %. The classics keep the mix they had under the old
         // defaults (every send 100 %, delay return 35 %, reverb 30 %): delay send 70 %, reverb send 60 % at return 50 %.
         auto classicMix = [&](std::vector<float>& v) { for (int bus = 0; bus < kBuses; ++bus) sends(v, bus, 0, 0, 70, 60); };
@@ -833,6 +858,33 @@ public:
                 addProgram("Sixteen Voices", c);
             }
 #endif
+            // CPU TEST presets (0.3.0; Open MPC asks for CPU figures): play one, watch SET > STATUS or read
+            // sixteen04-cpu.txt next to the plugin (mpc_remote.py export). 1 = the lightest useful load, 2 = all 8 buses
+            // sounding at once with 8-voice ANALOG stacks and every send effect (ECO's worst case), 3 / 4 = the same in HQ
+            // with 16 voices per bus and a Surge filter model per voice (4: LADDER, the heaviest model).
+            auto bench = [&](const char* name, int buses, int voices, int quality, int model) {
+                std::vector<float> c = defaults();
+                c[kFollow] = 0; c[kGate] = 100; c[kQuality] = (float)quality; c[kMaxVoices] = voices > 8 ? 2.0f : 1.0f;
+                static const int chord[8] = { 0, 7, 12, 16, 19, 24, 28, 31 };       // C major spread over 3 octaves
+                for (int st = 0; st < buses; ++st)
+                {
+                    c[kStandalone0 + st] = 1; c[kStageDiv0 + st] = 2;               // ALONE, 1/4: every bus always sounding
+                    c[kStageBus0 + st] = (float)st;
+                    for (int g = 0; g < 8; ++g) { const int i = st * 8 + g; c[kBus0 + i] = 0; c[kPitch0 + i] = (float)(chord[st] + (g % 2) * 2) / 24.0f; }
+                    voice(c, st, kIdxWave, 2); voice(c, st, kIdxSustain, 90); voice(c, st, kIdxRelease, 300); voice(c, st, kIdxLevel, 45);
+                    c[kStack0 + st * kSP + kStVoices] = (float)voices; c[kStack0 + st * kSP + kStDetune] = voices > 1 ? 25.0f : 0.0f;
+                    c[kAnalog0 + st] = voices > 1 ? 100.0f : 0.0f; c[kFModel0 + st] = (float)model;
+                    c[kSpread0 + st] = voices > 1 ? 150.0f : 0.0f;
+                    if (buses > 1) sends(c, st, 40, 40, 40, 40);
+                }
+                for (int pg = 0; pg < kPages; ++pg) { c[kPageUse0 + pg] = 0; c[kPageBase0 + pg] = (float)(36 - kPageBaseLo); }   // C1
+                c[kPageUse0] = 1;
+                addProgram(name, c);
+            };
+            bench("CPU Test 1 Light", 1, 1, 0, 0);
+            bench("CPU Test 2 Full ECO", 8, 8, 0, 0);
+            bench("CPU Test 3 Full HQ", 8, 16, 1, 2);
+            bench("CPU Test 4 HQ Ladder", 8, 16, 1, 3);
         }
     }
 
@@ -873,7 +925,7 @@ public:
             for (int k = 0; k < kMaxStack; ++k) { Voice& v = voices_[b]; v.tolSemi[k] = u(); v.tolCut[k] = u(); v.tolLvl[k] = u(); v.driftTo[k] = u(); v.drift[k] = v.driftTo[k]; }
         }
         (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
-        drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_); comb_.prepare(sr_);
+        drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_); comb_.prepare(sr_); reverbEco_.prepare(sr_);
     }
     void reset() override
     {
@@ -882,7 +934,7 @@ public:
             v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset();
             v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
         }
-        drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset(); comb_.reset();
+        drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset(); comb_.reset(); reverbEco_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
     }
 
@@ -996,6 +1048,8 @@ public:
 
     void process(mpc::ProcessContext& ctx) override
     {
+        const auto cpuT0 = std::chrono::steady_clock::now();      // DSP load meter (log + SET STATUS), see cpuDone()
+        struct CpuDone { Sixteen04* p; std::chrono::steady_clock::time_point t0; int n; ~CpuDone() { p->cpuDone(t0, n); } } cpuDone{ this, cpuT0, ctx.numFrames };
         {   // exactly one bus touched since the last block = the user is editing it (a preset / state load touches all)
             const unsigned m = touched_.exchange(0u);
             if (m && !(m & (m - 1))) { int b = 0; while (!(m >> b & 1u)) ++b; editBus_ = b; }
@@ -1349,6 +1403,11 @@ private:
         const int vb = busOf(pos) - 1;
         if (getBool(kPort)) { portNote(true, vb, note, vel); rememberSent(note, vel); }
         L.note = note; L.chan = vb;
+        // FOLLOW FEEDBACK (Eugene 2026-12-05 found it by accident: NOTE REPEAT + the track hearing its own output made the
+        // sequence run away upward, a pad pulling it back): the note just played is the next FOLLOW key, on purpose and
+        // without the MPC loop-back. Folded into C1..C7 so it climbs and wraps instead of leaving the keyboard.
+        if (getInt(kFollow) >= 1 && getInt(kFollowFb) == 1)
+        { int k = note; while (k > 96) k -= 12; while (k < 24) k += 12; followBase_.store(k, std::memory_order_relaxed); }
         if (getBool(kVoice) && vset(vb, kIdxBusVoice) >= 0.5f) { voiceOn(vb, note, vel, pm == 1); voiceOwner_[vb] = l; L.voice = vb; }
     }
     // If the plugin's track listens to all MIDI inputs it also hears "Sixteen04 Out". A note-on with the
@@ -1529,6 +1588,7 @@ private:
         bool wasOn[kBuses][2];
         for (int b = 0; b < kBuses; ++b) { wasOn[b][0] = voices_[b].env.isActive(); wasOn[b][1] = voices_[b].fenv.isActive(); }
         Routes& R = routes_; buildRoutes(R);
+        chunkVoices_ = 0;
         computeSources(off, n);
         auto sum = [&](int d, int i) { float a = 0.0f; for (int q = 0; q < R.n[d]; ++q) a += src_[R.src[d][q]][i] * R.dep[d][q]; return a; };
         float volMod[kChunk];
@@ -1572,7 +1632,8 @@ private:
             // every voice gets its own small tuning / cutoff / level offset and a slow random drift, the stack sums
             // louder and the sum saturates softly. With ANALOG up, voices on one pitch are no longer copies.
             const float analog = get(kAnalog0 + b) / 100.0f;
-            const int nv = detune < 0.5f && interval == 0.0f && analog < 0.005f ? 1 : std::max(1, std::min(kMaxStack, (int)std::lround(st(kStVoices))));
+            const int nv = detune < 0.5f && interval == 0.0f && analog < 0.005f ? 1 : std::max(1, std::min(voiceCap(), (int)std::lround(st(kStVoices))));
+            chunkVoices_ += nv;
             const float blend = st(kStBlend) / 100.0f;
             const int wave = (int)std::lround(p[kIdxWave]), waveB = (int)std::lround(st(kStBlendWave));
             const bool noiseA = wave == 5, noiseB = waveB == 5, useB = blend > 0.001f;
@@ -1665,8 +1726,8 @@ private:
                     const float hi = modeNow > 0.5f ? std::pow(fc, 2.0f - 2.0f * modeNow) * std::pow(20000.0f, 2.0f * modeNow - 1.0f) : fc;
                     const float w = std::min(1.0f, std::max(0.0f, (modeNow - 0.4f) / 0.2f));   // resonance: main -> low cut
                     const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
-#ifdef SIXTEEN04_DESKTOP
-                    v.sf.setModel(getInt(kFModel0 + b));
+#ifdef SIXTEEN04_HQ
+                    v.sf.setModel(hq() ? getInt(kFModel0 + b) : 0);   // ECO: the plain filter whatever the model says
 #endif
                     for (int k = 0; k < nv; ++k)                  // each voice its own filter (ANALOG: cutoff +-0.12 oct)
                     {
@@ -1733,15 +1794,25 @@ private:
             if (!combWas_) comb_.reset();
         }
         combWas_ = dlFree;
-        if (!dlFree) delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
-        reverb_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
+        const bool hqFx = hq();
+        if (!hqFx && !dlFree)    // ECO, SYNC: our own ping-pong at the note length
+        {
+            comb_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
+            if (ecoFxWas_ != 1) comb_.reset();
+        }
+        if (hqFx != (ecoFxWas_ == 0)) { delay_.reset(); reverb_.reset(); reverbEco_.reset(); }   // a switch starts clean
+        ecoFxWas_ = hqFx ? 0 : 1;
+        const bool ownDelay = dlFree || !hqFx;
+        if (!ownDelay) delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
+        if (hqFx) reverb_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
+        else reverbEco_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
         for (int i = 0; i < n; ++i)
         {
             float l = 0.0f, r = 0.0f, a, b;
             if (ret[0] > 0.0f) { const float y = drive_.process(send_[0][(size_t)i]) * ret[0]; l += y; r += y; }
             if (ret[1] > 0.0f) { chorus_.process(send_[1][(size_t)i], a, b); l += a * ret[1]; r += b * ret[1]; }
-            if (ret[2] > 0.0f) { if (dlFree) comb_.process(send_[2][(size_t)i], a, b); else delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
-            if (ret[3] > 0.0f) { reverb_.process(send_[3][(size_t)i], a, b); l += a * ret[3]; r += b * ret[3]; }
+            if (ret[2] > 0.0f) { if (ownDelay) comb_.process(send_[2][(size_t)i], a, b); else delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
+            if (ret[3] > 0.0f) { if (hqFx) reverb_.process(send_[3][(size_t)i], a, b); else reverbEco_.process(send_[3][(size_t)i], a, b); l += a * ret[3]; r += b * ret[3]; }
             if (L) L[i] += l;
             if (R) R[i] += r;
         }
@@ -2091,12 +2162,16 @@ private:
         float seen[kSteps]; clock::time_point since[kSteps];
         for (int i = 0; i < kSteps; ++i) { seen[i] = -1.0f; since[i] = clock::now(); }
 #ifdef SIXTEEN04_DESKTOP
-        const std::string logPath;                          // desktop: no log file next to the plugin
+        const std::string logPath, cpuPath;                 // desktop: no log files next to the plugin
 #else
         const std::string logPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-log.txt";
+        const std::string cpuPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-cpu.txt";
 #endif
         std::vector<std::string> history;
         unsigned evShown = 0;
+        struct { long long us = 0, blk = 0; int peak = 0, voices = 0, ticks = 0; } cpuWin;
+        std::vector<std::string> cpuHist;
+        const auto started = std::chrono::steady_clock::now();
         auto lastDiag = clock::now();
         int pOut[kJacks], pIn[kJacks], pView[kJacks], pSrc[kJacks], pNote[1] = { -1 };
         for (int k = 0; k < kJacks; ++k) { pOut[k] = pIn[k] = pView[k] = -1; pSrc[k] = -2; }
@@ -2156,8 +2231,33 @@ private:
             {
                 lastDiag = clock::now();
                 char x[160], st[220];
-                std::snprintf(x, sizeof x, "%s%s%s ppq %.2f %.1fbpm", dValid_.load() ? "" : "NOINFO ", dPlaying_.load() ? "PLAY" : "stop",
-                              dPpqValid_.load() ? "" : " noppq", dHostPpq_.load(), dBpm_.load());
+                const long long cu = cpuUs_.exchange(0), cb = cpuBlkUs_.exchange(0);
+                const int cpk = cpuPeakPm_.exchange(0), cvo = cpuVoices_.exchange(0);
+                const double cavg = cb > 0 ? 100.0 * (double)cu / (double)cb : 0.0;
+                std::snprintf(x, sizeof x, "%s%s%s ppq %.2f %.1fbpm  CPU %.0f%% peak %.0f%%", dValid_.load() ? "" : "NOINFO ", dPlaying_.load() ? "PLAY" : "stop",
+                              dPpqValid_.load() ? "" : " noppq", dHostPpq_.load(), dBpm_.load(), cavg, cpk / 10.0);
+                // CPU log: one line per 5 s (sixteen04-cpu.txt, next to the plugin): preset, quality, voices, load
+                cpuWin.us += cu; cpuWin.blk += cb; cpuWin.peak = std::max(cpuWin.peak, cpk); cpuWin.voices = std::max(cpuWin.voices, cvo);
+                if (++cpuWin.ticks >= 10 && !cpuPath.empty() && cpuWin.blk > 0)
+                {
+                    char c[240];
+                    const long long secs = (long long)std::chrono::duration_cast<std::chrono::seconds>(clock::now() - started).count();
+                    std::snprintf(c, sizeof c, "%6llds  %-22s %s  max %s/bus  voices %3d  avg %5.1f%%  peak %5.1f%%  block %d @%.0f  %s",
+                                  secs, programName(currentProgram()), getInt(kQuality) ? "HQ " : "ECO", kVoiceCapNames[std::min(2, std::max(0, getInt(kMaxVoices)))],
+                                  cpuWin.voices, 100.0 * (double)cpuWin.us / (double)cpuWin.blk, cpuWin.peak / 10.0,
+                                  (int)(dBlockUs_.load() * sr_ / 1e6 + 0.5), sr_, dPlaying_.load() ? "playing" : "stopped");
+                    cpuHist.push_back(c);
+                    while (cpuHist.size() > 720) cpuHist.erase(cpuHist.begin());     // an hour
+                    if (FILE* f = std::fopen(cpuPath.c_str(), "w"))
+                    {
+                        std::fprintf(f, "Sixteen04 %s CPU log: process() time / the block's real time, per 5 s. avg = mean, peak = worst block.\n"
+                                        "Preset = the last one chosen in the list (edits since are not shown). voices = stack voices sounding at the peak.\n",
+                                     kVersionText);
+                        for (const std::string& h : cpuHist) std::fprintf(f, "%s\n", h.c_str());
+                        std::fclose(f);
+                    }
+                    cpuWin = {};
+                }
                 const int wmin = wGapMin_.exchange(1 << 30), wmax = wGapMax_.exchange(0), cmax = wCallMaxUs_.exchange(0);
                 char phs[kStages + 1]; for (int s = 0; s < kStages; ++s) phs[s] = (char)('0' + shown[s]); phs[kStages] = 0;
                 std::snprintf(st, sizeof st, "steps %u loops %u gap %d-%dms real %d-%dms call max %.1f/%.1fms echo %u pad %u cut %u ph %s",
@@ -2268,7 +2368,28 @@ private:
     std::atomic<bool> patchDirty_{ true };
     std::vector<float> send_[4] = { std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk) };
     sixteen04::Drive drive_; sixteen04::Chorus chorus_; FxDelay delay_; FxReverb reverb_;
-    sixteen04::PingPong comb_; bool combWas_ = false;               // DELAY in FREE mode
+    // DSP load meter (0.3.0; Open MPC asks for CPU figures): process() time against the block's real time.
+    int chunkVoices_ = 0;                                          // stack voices rendered in the last chunk
+    std::atomic<long long> cpuUs_{ 0 }, cpuBlkUs_{ 0 }; std::atomic<int> cpuPeakPm_{ 0 }, cpuVoices_{ 0 };   // peak in 1/10 %
+    void cpuDone(std::chrono::steady_clock::time_point t0, int n)
+    {
+        const long long us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        const long long blk = sr_ > 0 ? (long long)n * 1000000 / (long long)sr_ : 0;
+        if (blk <= 0) return;
+        cpuUs_.fetch_add(us, std::memory_order_relaxed); cpuBlkUs_.fetch_add(blk, std::memory_order_relaxed);
+        const int pm = (int)(us * 1000 / blk);
+        if (pm > cpuPeakPm_.load(std::memory_order_relaxed)) cpuPeakPm_.store(pm, std::memory_order_relaxed);
+        if (chunkVoices_ > cpuVoices_.load(std::memory_order_relaxed)) cpuVoices_.store(chunkVoices_, std::memory_order_relaxed);
+    }
+    sixteen04::PingPong comb_; bool combWas_ = false;               // DELAY in FREE mode, and in ECO
+    sixteen04::Reverb reverbEco_; int ecoFxWas_ = -1;              // REVERB in ECO (HQ builds: reverb_ is Surge's)
+#ifdef SIXTEEN04_HQ
+    bool hq() const { return getInt(kQuality) == 1; }
+#else
+    bool hq() const { return false; }                              // a plain build has the ECO engine only
+#endif
+    // stack voices per bus: MAX VOICES (4 / 8 / 16), ECO at most 8
+    int voiceCap() const { static const int cap[3] = { 4, 8, 16 }; const int m = getInt(kMaxVoices); int c = cap[m < 0 ? 0 : (m > 2 ? 2 : m)]; if (!hq()) c = std::min(c, 8); return std::min(c, kMaxStack); }
     static float dlFreeMs(float v) { return 0.2f * std::pow(10000.0f, std::clamp(v, 0.0f, 100.0f) / 100.0f); }
     double bpm_ = 120.0;
 };
