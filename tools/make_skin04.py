@@ -18,7 +18,8 @@ OUT = os.path.join(HERE, "..", "plugins", "Sixteen04", "skins")
 # Only the files that differ are kept, in desktop/skin_desktop/ (laid over the MPC skin by desktop/tools/pack_skin.py).
 DESKTOP = "--desktop" in sys.argv
 DESKTOP_OUT = os.path.join(HERE, "..", "desktop", "skin_desktop")
-DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
+DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip.png",
+                 "bg_patch.png", "backpanel.png", "jack.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
 P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
 FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
 FMODEL_SHORT = ["CLEAN", "OB-X 12", "OB-X 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]   # the half-width box (the list: FMODELS)
@@ -56,10 +57,8 @@ P_SHAPE0 = 1081                   # per bus: SHAPE
 P_OUTROLE0, P_INROLE0, P_SELTYPE, P_SELITEM, P_SHOWSW = 1089, 1137, 1185, 1186, 1187   # PATCH: roles, TYPE / ITEM, back view
 P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the nearest tick while quantized)
 NUM_PARAMS = 1252
-# Double-tap on a jack's name: the MPC's full-screen list of roles. It opened EMPTY for plugins in an early test
-# (Sixteen01); the role lists are proper replacementStrings now, so it is tried again. If it is still empty on the
-# Live III, set this to "knob overlay" (the side panel's TYPE / ITEM boxes always work).
-ROLE_POPUP = "menu overlay"
+# A jack's name opens its role: the desktop's full list (double click), the MPC's knob pop-up (tap; turn the encoder):
+# the MPC's full-screen list stayed empty and a double tap did nothing on the Live III (Eugene 2026-12-07). See PATCH_LAYOUTS.
 OUT_GROUPS = [("ENVELOPE", 0, 16), ("LFO", 16, 8), ("PADS", 24, 3), ("CLOCK", 27, 5), ("PAGES", 32, 16), ("STAGES", 48, 16),
               ("BUS GATE", 64, 8), ("BUS NOTE", 72, 8)]
 def out_role_name(s): return jack_name(True, s) if s < 64 else ("GATE " if s < 72 else "NOTE ") + str(s % 8 + 1)
@@ -95,11 +94,29 @@ def jack_name(out, k):
 def def_mode(k): return 2                 # INIT: every switch on T (Eugene 2026-12-05)
 PATCH_ROWS = ["BUS 1-4", "BUS 5-8", "PAGES", "STAGES"]
 PATCH_LIVE_ROWS = 4
-PJ_X0, PJ_PITCH, PROW_Y0, PROW_H = 140, 74, 86, 133
-NAME_FS = 13
+# PATCH layout = configuration (Eugene 2026-12-07: the MPC's 7" screen needs bigger text than the desktop window).
+# Always 4 rows x 12 columns (src/Sixteen04.cpp kCols: jack k sits at row k // 12, column k % 12); only the geometry
+# and where the selected jack's controls go differ.
+#   panel "side": controls in a column right of the bay (desktop);  "top": one strip above a full-width bay (MPC)
+#   name_fs: the MPC font height (ascent + descent: 22 = capitals about 12 px); src_inline: an IN's source ('<LFO 2')
+#   right of its jack instead of on a line of its own
+#   role_tap: the gesture on a jack's name that opens role_popup (the MPC's menu overlay opens empty for plugins)
+PATCH_LAYOUTS = {
+    "desktop": dict(panel="side", x0=140, pitch=74, row_y0=86, row_h=133, jack=36, name_fs=13, src_fs=12, src_inline=False,
+                    legend=110, right=1010, role_tap="Double Click", role_popup="menu overlay"),
+    "mpc":     dict(panel="top", x0=136, pitch=97, row_y0=100, row_h=128, jack=28, name_fs=22, src_fs=15, src_inline=True,
+                    legend=60, right=1256, role_tap="Mouse Down", role_popup="knob overlay"),
+}
+PL = PATCH_LAYOUTS["desktop" if DESKTOP else "mpc"]
+PJ_X0, PJ_PITCH, PROW_Y0, PROW_H, JACK, NAME_FS = PL["x0"], PL["pitch"], PL["row_y0"], PL["row_h"], PL["jack"], PL["name_fs"]
+ROLE_POPUP = PL["role_popup"]
+PN_H = NAME_FS + 4                     # a name line
+PB_H = JACK + 4                        # an OUT / IN band
+PR_OUT, PR_IN = PN_H + 2, PN_H + 4 + PB_H        # band tops, from the row's top
+PR_INNAME, PR_SRC = PR_IN + PB_H, PR_IN + PB_H + PN_H
+BAY_L, BAY_R = 24, PL["right"]
 def pj_x(c): return PJ_X0 + c * PJ_PITCH
 def prow_y(r): return PROW_Y0 + r * PROW_H
-JACK = 36
 STACK_ROWS = {"voices": 124, "detune": 194, "blend": 264}
 LFO_ROWS = (352, 426)                                              # VOICE pages, under STACK: SHAPE / SYNC, RATE / RETRIG     # VOICE pages, right column (encoder-driven, no Q-Links)
 (K_WAVE, K_ATT, K_DEC, K_SUS, K_REL, K_CUT, K_RES, K_ENV, K_KEY, K_VELF, K_GLIDE, K_LEVEL, K_ON,
@@ -342,7 +359,7 @@ def hslider_slot(w=108, h=36, track="hslider_track.png", thumb="hslider_thumb.pn
     return component([track, foc, slider], [action("Mouse Down", "Q-Link", "Data"), action("Double Click", "Show Overlay", "Data", "knob overlay"),
                                             action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])
 
-VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbBase": ("base_strip.png", 61, 108, 36), "vbPBase": ("pbase_strip.png", 73, 108, 36),
+VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbOutModeS": ("outmode_strip.png", 2, 130, 34), "vbBase": ("base_strip.png", 61, 108, 36), "vbPBase": ("pbase_strip.png", 73, 108, 36),
                "vbDiv": ("div_strip.png", 8, 108, 36), "vbSlen": ("slen_strip.png", 8, 76, 24),
                "vbVoices": ("voices_strip.png", 8, 108, 36), "vbInterval": ("interval_strip.png", 13, 108, 36),
                "vbBlendWave": ("blendwave_strip.png", 6, 108, 36), "vbLfoShape": ("lfoshape_strip.png", 6, 108, 36),
@@ -578,6 +595,118 @@ def set_tab(local_defs):
     return {"version": 1, "tabName": "SET", "fnKeyIndex": 3, "fnKeySubIndex": 0,
             "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
 
+# ---- OUT (Eugene 2026-12-07: the mock-up's OUT page + routing): where every part goes ---------------------------
+# Three sections whose rows line up: STAGES -> BUSES (a stage's line 3 bus; lines 1 / 2 always play buses 1 / 2),
+# BUSES -> OUTPUT (voice on, level, MIDI channel), PAGES (two stages each: base note, lock, in use, mute).
+OUT_ROW0, OUT_ROWH = 136, 56                 # stage / bus rows; a page = two rows
+OUT_A, OUT_B, OUT_C = (24, 560), (572, 920), (932, 1256)      # section x ranges
+OUT_CELL_X, OUT_CELL_W, OUT_CELL_P = 84, 46, 50
+OUT_COLS = [(255, 176, 32), (86, 240, 106), (90, 160, 255)]
+def out_row_y(r): return OUT_ROW0 + r * OUT_ROWH
+
+def make_out_images(o):
+    im = Image.new("RGB", (1280, 628), PANEL); d = ImageDraw.Draw(im)
+    d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
+    d.text((24, 12), "Sixteen04", font=font(30, serif=True), fill=ORANGE)
+    d.text((182, 24), "OUT  -  WHERE EVERY PART GOES", font=font(11), fill=(200, 196, 188))
+    for (x0, x1), col, title in zip((OUT_A, OUT_B, OUT_C), OUT_COLS, ("STAGES  >  BUSES", "BUSES  >  OUTPUT", "PAGES")):
+        d.rounded_rectangle([x0, 86, x1, 590], 6, outline=col, width=1)
+        text_c(d, ((x0 + x1) / 2, 94), title, font(13), col)
+    for b in range(8):                                    # bus numbers over the matrix columns
+        text_c(d, (OUT_CELL_X + b * OUT_CELL_P + OUT_CELL_W / 2, 114), str(b + 1), font(13), GREY)
+    text_c(d, (OUT_A[1] - 34, 114), "MUTE", font(11), GREY)
+    for st in range(8):
+        y = out_row_y(st)
+        d.text((36, y + 4), f"S{st + 1}", font=font(20), fill=WHITE)
+        d.text((36, y + 28), f"PAGE {st // 2 + 1}", font=font(9, bold=False), fill=GREY)
+        if st: d.line([30, y - 7, OUT_C[1] - 6, y - 7], fill=(44, 42, 40) if st % 2 else (70, 66, 62), width=1)
+    for b in range(8):
+        y = out_row_y(b)
+        d.text((OUT_B[0] + 10, y + 8), f"BUS {b + 1}", font=font(16), fill=WHITE)
+        d.text((OUT_B[1] - 48, y + 4), "MIDI", font=font(9, bold=False), fill=GREY)
+        d.text((OUT_B[1] - 48, y + 16), f"CH {b + 1}", font=font(14), fill=(200, 196, 188))
+    hx = OUT_B[0] + 80
+    d.text((hx, 110), "VOICE", font=font(11), fill=GREY); d.text((hx + 84, 110), "LEVEL", font=font(11), fill=GREY)
+    for pg in range(PAGES):
+        y = out_row_y(2 * pg)
+        d.text((OUT_C[0] + 12, y + 2), f"PAGE {pg + 1}", font=font(16), fill=WHITE)
+        d.text((OUT_C[0] + 12, y + OUT_ROWH + 12), "PLAYS", font=font(11), fill=GREY)
+    d.text((OUT_C[0] + 100, 110), "BASE NOTE", font=font(11), fill=GREY); d.text((OUT_C[0] + 214, 110), "FOLLOW", font=font(11), fill=GREY)
+    # globals, above the sections
+    for x, t in ((560, "OUTPUTS"), (780, "MIDI OUT"), (960, "VOICES")):
+        d.text((x, 56), t, font=font(11), fill=ORANGE)
+    notes = [("Tap a square: the bus of that stage's line 3 (lines 1 and 2 always play buses 1 and 2). ", GREY),
+             ("SET > OUTPUTS SEPARATE: bus n plays on output pair n.   VOICE off: MIDI only.", GREY)]
+    for j, (t, col) in enumerate(notes):
+        d.text((24, 595 + 11 * j), t, font=font(10, bold=False), fill=col)
+    im.save(o("bg_out.png"))
+    for b in range(8):                                     # matrix cells: lit = the stage's bus
+        for on in (True, False):
+            c = Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)); d = ImageDraw.Draw(c)
+            col = ORANGE
+            d.rounded_rectangle([0, 0, OUT_CELL_W - 1, 41], 5, fill=(col + (255,)) if on else (30, 29, 30, 255),
+                                outline=(255, 255, 255, 255) if on else (80, 78, 76, 255), width=2 if on else 1)
+            text_c(d, (OUT_CELL_W / 2, 11), str(b + 1), font(16), (255, 255, 255, 255) if on else (110, 106, 100, 255))
+            c.save(o(f"ocell{b}_{'on' if on else 'off'}.png"))
+    make_button(o("omute_on.png"), 58, 42, "MUTE", True, colour=(225, 40, 30), fs=13); make_button(o("omute_off.png"), 58, 42, "MUTE", False, fs=13)
+    make_button(o("ovoice_on.png"), 74, 40, "VOICE", True, colour=(86, 200, 90), fs=14); make_button(o("ovoice_off.png"), 74, 40, "MIDI ONLY", False, fs=11)
+    make_button(o("olock_on.png"), 104, 36, "LOCKED", True, fs=13); make_button(o("olock_off.png"), 104, 36, "LOCK", False, fs=13)
+    make_button(o("ouse_on.png"), 54, 36, "IN USE", True, fs=11); make_button(o("ouse_off.png"), 54, 36, "UNUSED", False, fs=11)
+    make_button(o("opmute_on.png"), 50, 36, "MUTED", True, colour=(225, 40, 30), fs=11); make_button(o("opmute_off.png"), 50, 36, "MUTE", False, fs=11)
+    for k, t in enumerate(("CHAIN", "LANE")):
+        make_button(o(f"oplane{k}_on.png"), 52, 36, t, True, colour=ORANGE if k == 0 else BLUE, fs=12)
+        make_button(o(f"oplane{k}_off.png"), 52, 36, t, False, fs=12)
+    make_button(o("oport_on.png"), 90, 34, "ON", True, fs=14); make_button(o("oport_off.png"), 90, 34, "OFF", False, fs=14)
+    make_button(o("ovoices_on.png"), 90, 34, "ON", True, fs=14); make_button(o("ovoices_off.png"), 90, 34, "OFF", False, fs=14)
+    def strip(path, labels, w, h, fs):
+        st = Image.new("RGBA", (w, h * len(labels)), (0, 0, 0, 0)); d = ImageDraw.Draw(st)
+        for k, t in enumerate(labels):
+            y = h * k
+            d.rounded_rectangle([0, y, w - 1, y + h - 1], 4, fill=(0, 0, 0, 255), outline=ORANGE + (255,), width=1)
+            text_c(d, ((w - 14) / 2, y + (h - fs) / 2 - 1), t, font(fs), (255, 255, 255, 255))
+            ax, my = w - 11, y + h / 2
+            d.polygon([(ax - 4, my - 3), (ax + 4, my - 3), (ax, my - 8)], fill=ORANGE + (255,))
+            d.polygon([(ax - 4, my + 3), (ax + 4, my + 3), (ax, my + 8)], fill=ORANGE + (255,))
+        st.save(path)
+    strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15)
+
+def out_tab():
+    kids = [entry("background", "Image", image("bg_out.png"), (0, 0, 1280, 628))]
+    for st in range(8):
+        y = out_row_y(st)
+        for b in range(8):
+            kids.append(button(f"stage {st} bus {b}", P_STAGEBUS + st, b, 8, f"ocell{b}", (OUT_CELL_X + b * OUT_CELL_P, y, OUT_CELL_W, 42)))
+        kids.append(button(f"stage {st} mute", P_SMUTE + st, 1, 1, "omute", (OUT_A[1] - 64, y, 58, 42)))
+    for b in range(8):
+        y = out_row_y(b)
+        kids.append(button(f"bus {b} voice", pv(b, K_ON), 1, 1, "ovoice", (OUT_B[0] + 80, y + 1, 74, 40)))
+        kids.append(entry(f"bus {b} level", "hsliderSlot", {"version": 1, "handleName": "Data"}, (OUT_B[0] + 164, y + 3, 108, 36), focus="Yes",
+                          remap=[{"key": "Data", "value": f"Parameter {pv(b, K_LEVEL)}"}]))
+        kids.append(entry(f"bus {b} level readout", "Label", {"version": 1, "textStyle": text_style(17, "ffffffff", "SemiBold", "right verticallyCentred"),
+                                                               "type": "Value", "handleName": f"WithPrefix[]/Parameter {pv(b, K_LEVEL)}"},
+                          (OUT_B[0] + 164, y + 39, 108, 11)))
+    for pg in range(PAGES):
+        y = out_row_y(2 * pg)
+        vbox(kids, f"page {pg} base", "vbPBase", P_PBASE + pg, (OUT_C[0] + 100, y + 2, 108, 36))
+        kids.append(button(f"page {pg} lock", P_PLOCK + pg, 1, 1, "olock", (OUT_C[0] + 214, y + 2, 104, 36)))
+        kids.append(entry(f"page {pg} range", "Label", {"version": 1, "textStyle": text_style(20, "ffc8c4bc", "SemiBold", "left verticallyCentred"),
+                                                        "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_PRANGE + pg}"},
+                          (OUT_C[0] + 12, y + 22, 86, 20)))
+        for k in range(2):                                # CHAIN / LANE
+            kids.append(button(f"page {pg} lane {k}", P_PAGELANE + pg, k, 2, f"oplane{k}", (OUT_C[0] + 60 + k * 54, y + OUT_ROWH + 2, 52, 36)))
+        kids.append(button(f"page {pg} use", P_PUSE + pg, 1, 1, "ouse", (OUT_C[0] + 170, y + OUT_ROWH + 2, 54, 36)))
+        kids.append(button(f"page {pg} mute", P_PMUTE + pg, 1, 1, "opmute", (OUT_C[0] + 228, y + OUT_ROWH + 2, 50, 36)))
+    vbox(kids, "outputs", "vbOutModeS", P_OUTMODE, (630, 46, 130, 34))
+    kids.append(button("midi out", P_PORT, 1, 1, "oport", (850, 46, 90, 34)))
+    kids.append(button("voices", P_VOICE, 1, 1, "ovoices", (1020, 46, 90, 34)))
+    # Q-Links: the top two rows = LEVEL 1-8, the bottom two = the stages' buses
+    bx, bw = OUT_B[0] + 77, 198                                        # around VOICE .. LEVEL (and its read-out)
+    ax, aw = OUT_CELL_X - 6, OUT_A[1] - OUT_CELL_X + 6               # around the squares and MUTE
+    qlb = [f"{bx} {OUT_ROW0 - 3} {bw} {4 * OUT_ROWH}", f"{bx} {OUT_ROW0 + 4 * OUT_ROWH - 3} {bw} {4 * OUT_ROWH}",
+           f"{ax} {OUT_ROW0 - 6} {aw} {4 * OUT_ROWH - 4}", f"{ax} {OUT_ROW0 + 4 * OUT_ROWH - 6} {aw} {4 * OUT_ROWH - 4}"]
+    return {"version": 1, "tabName": "OUT", "fnKeyIndex": 4, "fnKeySubIndex": 0,
+            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
+
 # ---- fader pages (VOICE per bus, FX): 2600-style LED-cap faders in boxed groups -----------
 # Four sections of four = the four Q-Link banks. FILTER has a second page (same places, < > button).
 VOICE_GROUPS = [("ENVELOPE", (255, 176, 32), [(K_ATT, "ATTACK"), (K_DEC, "DECAY"), (K_SUS, "SUSTAIN"), (K_REL, "RELEASE")]),
@@ -757,81 +886,119 @@ def voice_tab(local_defs, bus):
 def patch_tab():
     """PATCH (FX pressed again): tap an OUT then an IN (or the other way) to make a cable; a second jack of the same kind
     cancels. SHOW SWITCHES flips to the back of the bay: one big N / H / T per column (tap = select, again = next).
-    The engine draws everything through display parameters: jack frames, switch view, labels."""
+    The engine draws everything through display parameters: jack frames, switch view, labels. Geometry: PATCH_LAYOUTS."""
+    top = PL["panel"] == "top"
     kids = [entry("background", "Image", image("bg_patch.png"), (0, 0, 1280, 628))]
-    kids.append(entry("help bar", "Image", image("patchbar.png", 2, f"Parameter {P_PATCHARMED}"), (24, 48, 986, 32)))
-    kids.append(entry("help text", "Label", {"version": 1, "textStyle": text_style(16, "ffffffff", "SemiBold"), "type": "Value",
-                                              "handleName": f"WithPrefix[]/Parameter {P_PATCHMSG}"}, (34, 48, 966, 32)))
+    bar = (190, 12, 1066, 32) if top else (24, 48, 986, 32)
+    kids.append(entry("help bar", "Image", image("patchbar_top.png" if top else "patchbar.png", 2, f"Parameter {P_PATCHARMED}"), bar))
+    kids.append(entry("help text", "Label", {"version": 1, "textStyle": text_style(20 if top else 16, "ffffffff", "SemiBold"), "type": "Value",
+                                              "handleName": f"WithPrefix[]/Parameter {P_PATCHMSG}"}, (bar[0] + 10, bar[1], bar[2] - 20, bar[3])))
     taps, names = [], []
+    nw, tw = PJ_PITCH, PJ_PITCH - 2                       # name box / tap area width
     for r in range(4):
         y = prow_y(r)
         for c in range(COLS):
             k, x = COLS * r + c, pj_x(c)
-            kids.append(entry(f"out {k}", "Image", image("jack.png", 34, f"Parameter {P_OUTJACK0 + k}"), (x - JACK / 2, y + 21, JACK, JACK)))
-            kids.append(entry(f"in {k}", "Image", image("jack.png", 34, f"Parameter {P_INJACK0 + k}"), (x - JACK / 2, y + 63, JACK, JACK)))
-            for out, ny, P_ in ((True, y + 1, P_OUTROLE0 + k), (False, y + 101, P_INROLE0 + k)):   # the jack's role: double tap = list
+            kids.append(entry(f"out {k}", "Image", image("jack.png", 34, f"Parameter {P_OUTJACK0 + k}"), (x - JACK / 2, y + PR_OUT + 2, JACK, JACK)))
+            kids.append(entry(f"in {k}", "Image", image("jack.png", 34, f"Parameter {P_INJACK0 + k}"), (x - JACK / 2, y + PR_IN + 2, JACK, JACK)))
+            for out, ny, P_ in ((True, y + 1, P_OUTROLE0 + k), (False, y + PR_INNAME, P_INROLE0 + k)):   # the jack's role: tap / double tap
                 names.append(entry(f"name {'out' if out else 'in'} {k}", "Label",
                                    {"version": 1, "textStyle": text_style(NAME_FS, "ffffc878" if out else "ff96c8ff", "SemiBold"), "type": "Value",
-                                    "handleName": f"WithPrefix[]/Parameter {P_}"}, (x - 37, ny, 74, 17)))
-                taps.append(entry(f"rolepick {'out' if out else 'in'} {k}", "roleTap", {"version": 1, "handleName": "Data"}, (x - 36, ny, 72, 17),
+                                    "handleName": f"WithPrefix[]/Parameter {P_}"}, (x - nw / 2, ny, nw, PN_H)))
+                taps.append(entry(f"rolepick {'out' if out else 'in'} {k}", "roleTap", {"version": 1, "handleName": "Data"}, (x - tw / 2, ny, tw, PN_H),
                                   remap=[{"key": "Data", "value": f"Parameter {P_}"}]))
-            names.append(entry(f"src {k}", "Label", {"version": 1, "textStyle": text_style(12, "ffe8e4dc", "SemiBold"), "type": "Value",
-                                                     "handleName": f"WithPrefix[]/Parameter {P_INJACK0 + k}"}, (x - 36, y + 118, 72, 14)))
-            names.append(entry(f"switch {k}", "Image", image("colview.png", 13, f"Parameter {P_COLVIEW0 + k}"), (x - 32, y + 40, 64, 42)))
-            for out, yy, j in ((True, y + 18, k), (False, y + 60, JACKS + k)):   # tap areas: bigger than the jacks
+            if PL["src_inline"]:
+                sr, sj = (x + JACK / 2 + 1, y + PR_IN, nw / 2 - JACK / 2 - 1, PB_H), "left verticallyCentred"
+            else:
+                sr, sj = (x - nw / 2, y + PR_SRC, nw, PL["src_fs"] + 2), "horizontallyCentred verticallyCentred"
+            names.append(entry(f"src {k}", "Label", {"version": 1, "textStyle": text_style(PL["src_fs"], "ffe8e4dc", "SemiBold", sj), "type": "Value",
+                                                     "handleName": f"WithPrefix[]/Parameter {P_INJACK0 + k}"}, sr))
+            sy = y + (PR_OUT + PR_IN + PB_H) / 2 - 21
+            names.append(entry(f"switch {k}", "Image", image("colview.png", 13, f"Parameter {P_COLVIEW0 + k}"), (x - 32, sy, 64, 42)))
+            for out, yy, j in ((True, y + PR_OUT, k), (False, y + PR_IN, JACKS + k)):   # tap areas: the whole band cell
                 taps.append(entry(f"tap {'out' if out else 'in'} {k}", "Button",
                                   {"version": 2, "onImage": "tap_clear.png", "offImage": "tap_clear.png", "buttonId": j + 1,
                                    "numButtonsInGroup": 2 * JACKS + 1, "handleName": f"Parameter {P_JACKTAP}", "gestureBehaviour": "Instant"},
-                                  (x - 36, yy, 72, 42), focus="Yes"))
+                                  (x - tw / 2, yy, tw, PB_H), focus="Yes"))
     # back of the bay: an opaque panel over the jacks (a bound film strip: frame 1 while SHOW SWITCHES is on)
-    kids.append(entry("back panel", "Image", image("backpanel.png", 2, f"Parameter {P_SHOWSW}"), (24, PROW_Y0 - 2, 986, 4 * PROW_H)))
+    kids.append(entry("back panel", "Image", image("backpanel.png", 2, f"Parameter {P_SHOWSW}"), (BAY_L, PROW_Y0 - 2, BAY_R - BAY_L, 4 * PROW_H)))
     kids += names + taps
-    X = PANEL_X
-    kids.append(entry("show switches", "Button", {"version": 2, "onImage": "showsw_on.png", "offImage": "showsw_off.png", "buttonId": 1,
-                                                  "numButtonsInGroup": 1, "handleName": f"Parameter {P_SHOWSW}", "gestureBehaviour": "Instant"},
-                      (X, 48, 218, 32), focus="Yes"))
+    kids += patch_controls_top() if top else patch_controls_side()
+    # no Q-Links on PATCH (Eugene 2026-12-06): no knob rectangles, no Q-Link map for this tab
+    return {"version": 1, "tabName": "PATCH", "fnKeyIndex": 2, "fnKeySubIndex": 1,
+            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": []}
+
+def button(name, p, bid, n, img, rect):
+    return entry(name, "Button", {"version": 2, "onImage": f"{img}_on.png", "offImage": f"{img}_off.png", "buttonId": bid,
+                                  "numButtonsInGroup": n, "handleName": f"Parameter {p}", "gestureBehaviour": "Instant"}, rect, focus="Yes")
+
+def patch_controls_side():
+    """Desktop: the selected jack's controls in a column right of the bay."""
+    kids, X = [], PANEL_X
+    kids.append(button("show switches", P_SHOWSW, 1, 1, "showsw", (X, 48, 218, 32)))
     kids.append(entry("sel", "Label", {"version": 1, "textStyle": text_style(18, "ffffffff", "SemiBold", "left verticallyCentred"), "type": "Value",
                                         "handleName": f"WithPrefix[]/Parameter {P_PATCHSEL}"}, (X, SP["sel"], 226, 24)))
     kids.append(entry("info", "Label", {"version": 1, "textStyle": text_style(13, "fff05a1e", "SemiBold", "left verticallyCentred"), "type": "Value",
                                          "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (X, SP["sel"] + 24, 226, 20)))
     for k, P_ in enumerate((P_SELTYPE, P_SELITEM)):       # the selected jack's role: tap a box, turn the encoder
-        kids.append(entry(f"role box {k}", "tapBox", {"version": 1, "handleName": "Data"}, (X + 116 * k, SP["role"] + 14, 108, 36), focus="Yes",
-                          remap=[{"key": "Data", "value": f"Parameter {P_}"}]))
-        kids.append(entry(f"role text {k}", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold"), "type": "Value",
-                                                      "handleName": f"WithPrefix[]/Parameter {P_}"}, (X + 116 * k + 4, SP["role"] + 14, 86, 36)))
+        kids += role_box(k, P_, X + 116 * k, SP["role"] + 14)
     kids.append(entry("depth", "hsliderSlot", {"version": 1, "handleName": "Data"}, (X, SP["depth"] + 14, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(16, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (X + 118, SP["depth"] + 14, 100, 36)))
     for m, lab in enumerate("NHT"):
-        kids.append(entry(f"mode {lab}", "Button", {"version": 2, "onImage": f"pmode{m}_on.png", "offImage": f"pmode{m}_off.png", "buttonId": m,
-                                                    "numButtonsInGroup": 3, "handleName": f"Parameter {P_SELMODE}", "gestureBehaviour": "Instant"},
-                          (X + m * 76, SP["switch"] + 14, 70, 32), focus="Yes"))
+        kids.append(button(f"mode {lab}", P_SELMODE, m, 3, f"pmode{m}", (X + m * 76, SP["switch"] + 14, 70, 32)))
     for c in range(16):
         r, q = divmod(c, 4)
-        kids.append(entry(f"colour {c}", "Button", {"version": 2, "onImage": f"swatch{c}_on.png", "offImage": f"swatch{c}_off.png", "buttonId": c,
-                                                    "numButtonsInGroup": 16, "handleName": f"Parameter {P_SELCOLOUR}", "gestureBehaviour": "Instant"},
-                          (X + q * 56, SP["colour"] + 14 + r * 34, 50, 30), focus="Yes"))
-    kids.append(entry("unpatch", "Button", {"version": 2, "onImage": "unpatch_on.png", "offImage": "unpatch_off.png", "buttonId": 1,
-                                            "numButtonsInGroup": 1, "handleName": f"Parameter {P_UNPATCH}", "gestureBehaviour": "Instant"},
-                      (X, SP["unpatch"], 218, 32), focus="Yes"))
-    # no Q-Links on PATCH (Eugene 2026-12-06): no knob rectangles, no Q-Link map for this tab
-    return {"version": 1, "tabName": "PATCH", "fnKeyIndex": 2, "fnKeySubIndex": 1,
-            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": []}
+        kids.append(button(f"colour {c}", P_SELCOLOUR, c, 16, f"swatch{c}", (X + q * 56, SP["colour"] + 14 + r * 34, 50, 30)))
+    kids.append(button("unpatch", P_UNPATCH, 1, 1, "unpatch", (X, SP["unpatch"], 218, 32)))
+    return kids
+
+def role_box(k, P_, x, y, fs=13):
+    return [entry(f"role box {k}", "tapBox", {"version": 1, "handleName": "Data"}, (x, y, 108, 36), focus="Yes",
+                  remap=[{"key": "Data", "value": f"Parameter {P_}"}]),
+            entry(f"role text {k}", "Label", {"version": 1, "textStyle": text_style(fs, "ffffffff", "SemiBold"), "type": "Value",
+                                              "handleName": f"WithPrefix[]/Parameter {P_}"}, (x + 4, y, 86, 36))]
+
+TS = {"sel": 24, "type": 264, "item": 380, "depth": 496, "switch": 668, "colour": 808, "showsw": 890, "unpatch": 1080}   # top strip x
+TS_Y = 58
+def patch_controls_top():
+    """MPC: the selected jack's controls in one strip above a full-width bay (captions drawn on bg_patch.png)."""
+    kids, Y = [], TS_Y
+    kids.append(entry("sel", "Label", {"version": 1, "textStyle": text_style(19, "ffffffff", "SemiBold", "left verticallyCentred"), "type": "Value",
+                                        "handleName": f"WithPrefix[]/Parameter {P_PATCHSEL}"}, (TS["sel"], Y - 4, 232, 22)))
+    kids.append(entry("info", "Label", {"version": 1, "textStyle": text_style(15, "fff05a1e", "SemiBold", "left verticallyCentred"), "type": "Value",
+                                         "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (TS["sel"], Y + 18, 232, 20)))
+    kids += role_box(0, P_SELTYPE, TS["type"], Y, 17) + role_box(1, P_SELITEM, TS["item"], Y, 17)
+    kids.append(entry("depth", "hsliderSlot", {"version": 1, "handleName": "Data"}, (TS["depth"], Y, 108, 36), focus="Yes",
+                      remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
+    kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(18, "ffffffff", "SemiBold", "left verticallyCentred"),
+                                                  "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (TS["depth"] + 114, Y, 50, 36)))
+    for m, lab in enumerate("NHT"):
+        kids.append(button(f"mode {lab}", P_SELMODE, m, 3, f"pmode{m}s", (TS["switch"] + m * 44, Y, 40, 36)))
+    # cable colour: one swatch (the selected cable's) - tap it, turn the encoder (16 swatches don't fit the strip)
+    kids.append(entry("colour", "Image", image("swatches.png", 16, f"Parameter {P_SELCOLOUR}"), (TS["colour"], Y, 72, 36)))
+    kids.append(entry("colour tap", "tapArea", {"version": 1, "handleName": "Data"}, (TS["colour"], Y, 72, 36), focus="Yes",
+                      remap=[{"key": "Data", "value": f"Parameter {P_SELCOLOUR}"}]))
+    kids.append(button("show switches", P_SHOWSW, 1, 1, "showsw_s", (TS["showsw"], Y, 180, 36)))
+    kids.append(button("unpatch", P_UNPATCH, 1, 1, "unpatch_s", (TS["unpatch"], Y, 176, 36)))
+    return kids
 
 PANEL_X = 1036
 SP = {"sel": 106, "role": 152, "depth": 210, "switch": 268, "colour": 322, "unpatch": 478, "help": 518}   # side panel rows
 
 def patch_defs(local_defs):
-    """roleTap: an invisible area over a jack's name; double tap / Enter opens the role list. tapBox: a framed box
-    (the text is a Label on top); tap = the knob pop-up, the encoder steps through the choices."""
+    """roleTap: an invisible area over a jack's name that opens its role (PATCH_LAYOUTS: role_tap / role_popup).
+    tapBox: a framed box (the text is a Label on top); tap = the knob pop-up, the encoder steps through the choices.
+    tapArea: the same without the frame (over a picture)."""
     local_defs.append({"key": "roleTap", "value": component([entry("area", "Image", image("tap_clear.png"), (0, 0, 72, 17))],
-                                                            [action("Double Click", "Show Overlay", "Data", ROLE_POPUP),
+                                                            [action(PL["role_tap"], "Show Overlay", "Data", ROLE_POPUP),
                                                              action("Enter Pressed", "Show Overlay", "Data", ROLE_POPUP)])})
-    foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
-                                   "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, 108, 36))
-    foc["bounds"]["whenVisible"] = "WhenFocussed"
-    local_defs.append({"key": "tapBox", "value": component([entry("box", "Image", image("role_box.png"), (0, 0, 108, 36)), foc],
+    for key, img in (("tapBox", "role_box.png"), ("tapArea", "tap_clear.png")):
+        foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
+                                       "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, 108, 36))
+        foc["bounds"]["whenVisible"] = "WhenFocussed"
+        local_defs.append({"key": key, "value": component([entry("box", "Image", image(img), (0, 0, 108, 36)), foc],
                                                            [action("Mouse Down", "Show Overlay", "Data", "knob overlay"),
                                                             action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])})
     menu = Obj([("version", 1), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
@@ -843,68 +1010,83 @@ def patch_defs(local_defs):
 def make_patch_images(o):
     W = 1280
     AMBER, SKY = (255, 176, 32), (90, 180, 255)
-    def separators(d, y, r, colour):
+    top = PL["panel"] == "top"
+    LG = PL["legend"]                                    # the row legend's width (OUT / IN, the row's name)
+    def separators(d, y, r, colour, dx=0):
         for g in ([8] if r == 3 else [3, 6, 9]):         # blocks of three = one bus / one page; row 4: 8 stages | 4 live
-            xs = (pj_x(g - 1) + pj_x(g)) / 2
-            d.line([xs, y + 2, xs, y + 128], fill=colour, width=2)
+            xs = (pj_x(g - 1) + pj_x(g)) / 2 - dx
+            d.line([xs, y + 2, xs, y + PROW_H - 5], fill=colour, width=2)
     im = Image.new("RGB", (W, 628), PANEL); d = ImageDraw.Draw(im)
     d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
-    d.text((24, 12), "Sixteen04", font=font(30, serif=True), fill=ORANGE)
-    d.text((182, 24), "PATCH  -  cables between any OUT and any IN", font=font(11), fill=(200, 196, 188))
+    if top:
+        d.text((24, 10), "Sixteen04", font=font(28, serif=True), fill=ORANGE)
+    else:
+        d.text((24, 12), "Sixteen04", font=font(30, serif=True), fill=ORANGE)
+        d.text((182, 24), "PATCH  -  cables between any OUT and any IN", font=font(11), fill=(200, 196, 188))
+    lfs = 14 if top else 11                              # legend text
     for r in range(4):
         y = prow_y(r)
-        d.rounded_rectangle([24, y - 2, 1010, y + PROW_H - 2], 6, outline=(110, 110, 110))
-        d.rounded_rectangle([30, y + 19, 1004, y + 59], 5, fill=(34, 30, 24))
-        d.rounded_rectangle([30, y + 61, 1004, y + 101], 5, fill=(22, 30, 36))
-        d.text((36, y + 2), PATCH_ROWS[r], font=font(11), fill=WHITE)
-        d.text((36, y + 24), "OUT", font=font(14), fill=AMBER); d.text((36, y + 41), "sends", font=font(9, bold=False), fill=(200, 160, 90))
-        d.text((36, y + 66), "IN", font=font(14), fill=SKY); d.text((36, y + 83), "receives", font=font(9, bold=False), fill=(120, 170, 220))
+        d.rounded_rectangle([BAY_L, y - 2, BAY_R, y + PROW_H - 4], 6, outline=(110, 110, 110))
+        d.rounded_rectangle([BAY_L + 6, y + PR_OUT, BAY_R - 6, y + PR_OUT + PB_H], 5, fill=(34, 30, 24))
+        d.rounded_rectangle([BAY_L + 6, y + PR_IN, BAY_R - 6, y + PR_IN + PB_H], 5, fill=(22, 30, 36))
+        d.text((BAY_L + 10, y + 2), PATCH_ROWS[r], font=font(11), fill=WHITE)
+        d.text((BAY_L + 10, y + PR_OUT + 4), "OUT", font=font(lfs), fill=AMBER)
+        d.text((BAY_L + 10, y + PR_IN + 4), "IN", font=font(lfs), fill=SKY)
+        if LG >= 100:
+            d.text((BAY_L + 12, y + PR_OUT + 22), "sends", font=font(9, bold=False), fill=(200, 160, 90))
+            d.text((BAY_L + 12, y + PR_IN + 22), "receives", font=font(9, bold=False), fill=(120, 170, 220))
         separators(d, y, r, (90, 86, 80))
-    X = PANEL_X
-    d.line([X - 14, 50, X - 14, 610], fill=(70, 40, 30), width=1)
-    d.text((X, SP["sel"] - 14), "SELECTED", font=font(10), fill=ORANGE)
-    d.text((X, SP["role"]), "TYPE", font=font(10), fill=ORANGE); d.text((X + 116, SP["role"]), "ITEM", font=font(10), fill=ORANGE)
-    d.text((X, SP["depth"]), "DEPTH", font=font(10), fill=ORANGE)
-    d.text((X, SP["switch"]), "SWITCH", font=font(10), fill=ORANGE)
-    d.text((X, SP["colour"]), "CABLE COLOUR", font=font(10), fill=ORANGE)
-    help_ = [("OUT = where a signal comes from.", AMBER), ("IN = what it controls.", SKY), ("Tap OUT then IN, or IN then OUT;", GREY),
-             ("same kind twice = cancel.", GREY), ("Double tap a name: change the jack.", GREY), ("N off once either jack is used,", GREY),
-             ("H only when its IN is, T never.", GREY)]
-    for j, (t, col) in enumerate(help_):
-        d.text((X, SP["help"] + 13 * j), t, font=font(10, bold=False), fill=col)
+    if top:
+        cap = lambda x, t: d.text((x, TS_Y - 13), t, font=font(10), fill=ORANGE)
+        cap(TS["sel"], "SELECTED"); cap(TS["type"], "TYPE"); cap(TS["item"], "ITEM"); cap(TS["depth"], "DEPTH")
+        cap(TS["switch"], "SWITCH"); cap(TS["colour"], "COLOUR")
+        d.text((TS["showsw"], TS_Y - 13), "TAP A NAME: CHANGE THE JACK", font=font(10), fill=(170, 165, 158))
+    else:
+        X = PANEL_X
+        d.line([X - 14, 50, X - 14, 610], fill=(70, 40, 30), width=1)
+        d.text((X, SP["sel"] - 14), "SELECTED", font=font(10), fill=ORANGE)
+        d.text((X, SP["role"]), "TYPE", font=font(10), fill=ORANGE); d.text((X + 116, SP["role"]), "ITEM", font=font(10), fill=ORANGE)
+        d.text((X, SP["depth"]), "DEPTH", font=font(10), fill=ORANGE)
+        d.text((X, SP["switch"]), "SWITCH", font=font(10), fill=ORANGE)
+        d.text((X, SP["colour"]), "CABLE COLOUR", font=font(10), fill=ORANGE)
+        help_ = [("OUT = where a signal comes from.", AMBER), ("IN = what it controls.", SKY), ("Tap OUT then IN, or IN then OUT;", GREY),
+                 ("same kind twice = cancel.", GREY), ("Double tap a name: change the jack.", GREY), ("N off once either jack is used,", GREY),
+                 ("H only when its IN is, T never.", GREY)]
+        for j, (t, col) in enumerate(help_):
+            d.text((X, SP["help"] + 13 * j), t, font=font(10, bold=False), fill=col)
     im.save(o("bg_patch.png"))
     # the back of the bay (SHOW SWITCHES): frame 0 clear, frame 1 an opaque panel without the jacks
-    H = 4 * PROW_H
-    bp = Image.new("RGBA", (986, 2 * H), (0, 0, 0, 0)); d = ImageDraw.Draw(bp)
+    BW, H = BAY_R - BAY_L, 4 * PROW_H
+    bp = Image.new("RGBA", (BW, 2 * H), (0, 0, 0, 0)); d = ImageDraw.Draw(bp)
     for r in range(4):
         y = H + r * PROW_H                                # frame 1; rows relative to PROW_Y0 - 2
-        d.rounded_rectangle([0, y, 985, y + PROW_H - 1], 6, fill=(26, 25, 27, 255), outline=(110, 110, 110, 255))
+        d.rounded_rectangle([0, y, BW - 1, y + PROW_H - 3], 6, fill=(26, 25, 27, 255), outline=(110, 110, 110, 255))
         d.text((12, y + 4), PATCH_ROWS[r], font=font(11), fill=WHITE + (255,))
-        d.text((12, y + 52), "SWITCH", font=font(11), fill=ORANGE + (255,))
+        d.text((12, y + PROW_H // 2 - 6), "SWITCH", font=font(11), fill=ORANGE + (255,))
         for c in range(COLS):
-            x = pj_x(c) - 24
-            d.line([x, y + 22, x, y + 102], fill=(60, 58, 56, 255), width=1)   # the column's cable path
-        g = [8] if r == 3 else [3, 6, 9]
-        for gg in g:
-            xs = (pj_x(gg - 1) + pj_x(gg)) / 2 - 24
+            x = pj_x(c) - BAY_L
+            d.line([x, y + PR_OUT + 4, x, y + PR_IN + PB_H], fill=(60, 58, 56, 255), width=1)   # the column's cable path
+        for g in ([8] if r == 3 else [3, 6, 9]):
+            xs = (pj_x(g - 1) + pj_x(g)) / 2 - BAY_L
             d.line([xs, y + 4, xs, y + PROW_H - 6], fill=(90, 86, 80, 255), width=2)
     bp.save(o("backpanel.png"))
-    bar = Image.new("RGBA", (986, 64), (0, 0, 0, 0)); d = ImageDraw.Draw(bar)
-    d.rounded_rectangle([0, 0, 985, 31], 6, fill=(40, 38, 36, 255), outline=(80, 78, 76, 255))
-    d.rounded_rectangle([0, 32, 985, 63], 6, fill=ORANGE + (255,), outline=(255, 210, 170, 255), width=2)
-    bar.save(o("patchbar.png"))
+    for nm, (w, h) in (("patchbar.png", (986, 32)), ("patchbar_top.png", (1066, 32))):
+        bar = Image.new("RGBA", (w, 2 * h), (0, 0, 0, 0)); d = ImageDraw.Draw(bar)
+        d.rounded_rectangle([0, 0, w - 1, h - 1], 6, fill=(40, 38, 36, 255), outline=(80, 78, 76, 255))
+        d.rounded_rectangle([0, h, w - 1, 2 * h - 1], 6, fill=ORANGE + (255,), outline=(255, 210, 170, 255), width=2)
+        bar.save(o(nm))
     strip = Image.new("RGBA", (JACK, JACK * 34), (0, 0, 0, 0))   # jacks: empty, 16 plug colours; +17 = picked (ring)
     for f in range(34):
         fr = Image.new("RGBA", (JACK, JACK), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
         c, ring = f % 17, f >= 17
-        m = JACK / 2
+        m, R, h = JACK / 2, JACK * 14 / 36, JACK * 6 / 36
         if c == 0:
-            d.ellipse([m - 14, m - 14, m + 14, m + 14], fill=(225, 225, 220, 255), outline=(150, 150, 150, 255), width=2)
-            d.ellipse([m - 6, m - 6, m + 6, m + 6], fill=(10, 10, 10, 255))
+            d.ellipse([m - R, m - R, m + R, m + R], fill=(225, 225, 220, 255), outline=(150, 150, 150, 255), width=2)
+            d.ellipse([m - h, m - h, m + h, m + h], fill=(10, 10, 10, 255))
         else:
             col = CABLE_COLOURS[c - 1]
-            d.ellipse([m - 14, m - 14, m + 14, m + 14], fill=col + (255,), outline=(255, 255, 255, 255), width=2)
-            d.ellipse([m - 6, m - 6, m + 6, m + 6], fill=tuple(int(v * 0.55) for v in col) + (255,))
+            d.ellipse([m - R, m - R, m + R, m + R], fill=col + (255,), outline=(255, 255, 255, 255), width=2)
+            d.ellipse([m - h, m - h, m + h, m + h], fill=tuple(int(v * 0.55) for v in col) + (255,))
         if ring: d.ellipse([0, 0, JACK - 1, JACK - 1], outline=(255, 255, 255, 255), width=3)
         strip.paste(fr, (0, JACK * f))
     strip.save(o("jack.png"))
@@ -923,15 +1105,26 @@ def make_patch_images(o):
     strip.save(o("colview.png"))
     Image.new("RGBA", (72, 42), (0, 0, 0, 0)).save(o("tap_clear.png"))
     make_button(o("showsw_on.png"), 218, 32, "SHOW SWITCHES: ON", True, fs=13); make_button(o("showsw_off.png"), 218, 32, "SHOW SWITCHES", False, fs=13)
+    make_button(o("showsw_s_on.png"), 180, 36, "SWITCHES: ON", True, fs=14); make_button(o("showsw_s_off.png"), 180, 36, "SHOW SWITCHES", False, fs=14)
     for m, lab in enumerate(("N", "H", "T")):
         make_button(o(f"pmode{m}_on.png"), 70, 32, lab, True, fs=15); make_button(o(f"pmode{m}_off.png"), 70, 32, lab, False, fs=15)
+        make_button(o(f"pmode{m}s_on.png"), 40, 36, lab, True, fs=16); make_button(o(f"pmode{m}s_off.png"), 40, 36, lab, False, fs=16)
     for c, col in enumerate(CABLE_COLOURS):
         for on in (True, False):
             sw = Image.new("RGBA", (50, 30), (0, 0, 0, 0)); d = ImageDraw.Draw(sw)
             d.rounded_rectangle([0, 0, 49, 29], 5, fill=col + (255,), outline=(255, 255, 255, 255) if on else (60, 60, 60, 255), width=3 if on else 1)
             sw.save(o(f"swatch{c}_{'on' if on else 'off'}.png"))
+    strip = Image.new("RGBA", (72, 36 * 16), (0, 0, 0, 0)); d = ImageDraw.Draw(strip)   # the top strip's one swatch
+    for c, col in enumerate(CABLE_COLOURS):
+        y = 36 * c
+        d.rounded_rectangle([0, y, 71, y + 35], 4, fill=(0, 0, 0, 255), outline=ORANGE + (255,), width=1)
+        d.rounded_rectangle([6, y + 6, 54, y + 29], 4, fill=col + (255,), outline=(255, 255, 255, 255), width=1)
+        d.polygon([(59, y + 15), (67, y + 15), (63, y + 10)], fill=ORANGE + (255,)); d.polygon([(59, y + 21), (67, y + 21), (63, y + 26)], fill=ORANGE + (255,))
+    strip.save(o("swatches.png"))
     make_button(o("unpatch_on.png"), 218, 32, "UNPATCH", True, colour=(225, 40, 30), fs=14)
     make_button(o("unpatch_off.png"), 218, 32, "UNPATCH", False, colour=(225, 40, 30), fs=14)
+    make_button(o("unpatch_s_on.png"), 176, 36, "UNPATCH", True, colour=(225, 40, 30), fs=15)
+    make_button(o("unpatch_s_off.png"), 176, 36, "UNPATCH", False, colour=(225, 40, 30), fs=15)
     im = Image.new("RGBA", (108, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)   # TYPE / ITEM box frame (text: a Label)
     d.rounded_rectangle([0, 0, 107, 35], 4, fill=(0, 0, 0, 255), outline=ORANGE + (255,), width=1)
     d.polygon([(93, 15), (101, 15), (97, 10)], fill=ORANGE + (255,)); d.polygon([(93, 21), (101, 21), (97, 26)], fill=ORANGE + (255,))
@@ -968,7 +1161,9 @@ def qlinks():
                 *[{"Tab": 2, "SubTab": b + 1, "Bank Direction": "RowTopDown", "Q-Links": order(voice[b])} for b in range(8)],
                 {"Tab": 3, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order(knobs([p for p, _n, _g, _x in FX_LAYOUT[0]]))},
                 {"Tab": 3, "SubTab": 2, "Bank Direction": "RowTopDown", "Q-Links": order(knobs([]))},   # PATCH: no Q-Links
-                {"Tab": 4, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order(st)}]},
+                {"Tab": 4, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order(st)},
+                {"Tab": 5, "SubTab": 1, "Bank Direction": "RowTopDown",
+                 "Q-Links": order(knobs([pv(b, K_LEVEL) for b in range(8)] + [P_STAGEBUS + st for st in range(8)]))}]},
             "Program Mode Q-Links": {f"Q-Link {n}": P_PITCH + n - 1 for n in range(1, 17)}}
 
 def replacement_strings():
@@ -1231,8 +1426,9 @@ def main():
     local_defs = []
     fader_defs(local_defs)
     make_patch_images(o)
+    make_out_images(o)
     patch_defs(local_defs)
-    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, b) for b in range(8)] + [fx_tab(), patch_tab(), set_tab(local_defs)]
+    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, b) for b in range(8)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab()]
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])

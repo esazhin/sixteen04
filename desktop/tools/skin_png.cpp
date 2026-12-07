@@ -1,9 +1,10 @@
 // skin_png.cpp - renders the desktop editor (the MPC skin interpreter) to PNGs without a window or host:
 //   skin_png <preset> <out-prefix> [script...]   script items: t<fn> (function key), c<x>,<y> (click), d<x>,<y> (drag to),
-//   u (mouse up), r<x>,<y> (right click), w<x>,<y>,<dir> (wheel), p (render), s<ms> (run the engine for ms of audio)
+//   u (mouse up), r<x>,<y> (right click), w<x>,<y>,<dir> (wheel), p (render), s<ms> (wait: the worker updates jacks / labels)
 #define SIXTEEN04_DESKTOP 1
 #include "Sixteen04.cpp"
 #include "skin/tui.h"
+#include <thread>
 int main(int argc, char** argv)
 {
     Sixteen04 eng; eng.prepare(48000.0, 256);
@@ -39,6 +40,7 @@ int main(int argc, char** argv)
             case 'u': ui.mouseUp(); break;
             case 'w': ui.wheel(x, y, d, false); break;
             case 'p': render(); break;
+            case 's': std::this_thread::sleep_for(std::chrono::milliseconds((int)x)); break;   // s<ms>: let the engine's worker catch up
             case 'v': std::printf("param %d = %.3f (%s)\n", (int)x, eng.get((int)x), eng.displayText((int)x).c_str()); break;   // v<id>: print a value
             default: break;
         }

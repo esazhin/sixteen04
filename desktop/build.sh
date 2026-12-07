@@ -26,6 +26,9 @@ if [ "$1" = "tools" ]; then
   $CXX -std=c++20 -O1 -I"$E/clap/include" $(pkg-config --cflags cairo x11) "$D/tools/gui_test.cpp" -o "$B/gui_test" $(pkg-config --libs cairo x11) -ldl -lpthread
   cxx -std=c++20 -O1 -march=x86-64-v2 "$D/tools/skin_png.cpp" "$B/skin_blob.S" -o "$B/skin_png" $LIBS
   cxx -std=c++20 -O1 -march=x86-64-v2 "$D/tools/text_test.cpp" "$B/skin_blob.S" -o "$B/text_test" $LIBS
+  MPC_SKIN=1 python3 "$D/tools/pack_skin.py" "$B/skin_mpc.bin" >/dev/null   # skin_png_mpc: the MPC's skin (its look only:
+  sed "s#$B/skin.bin#$B/skin_mpc.bin#" "$B/skin_blob.S" > "$B/skin_mpc_blob.S"    # the desktop engine's ANALOG index differs)
+  cxx -std=c++20 -O1 -march=x86-64-v2 "$D/tools/skin_png.cpp" "$B/skin_mpc_blob.S" -o "$B/skin_png_mpc" $LIBS
   echo "built the tools"
 fi
 if [ "$1" = "install" ]; then mkdir -p "$HOME/.clap" && cp "$B/Sixteen04.clap" "$HOME/.clap/" && echo "installed to ~/.clap"; fi

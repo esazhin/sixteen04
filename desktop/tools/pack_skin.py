@@ -7,6 +7,7 @@ D = os.path.dirname(os.path.abspath(__file__)) + "/.."
 SKIN = os.path.join(D, "..", "plugins", "Sixteen04", "skins")
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(D, "build", "skin.bin")
 DESK = os.path.join(D, "skin_desktop")       # the desktop variant's files (tools/make_skin04.py --desktop) win
+if os.environ.get("MPC_SKIN"): DESK = ""      # MPC_SKIN=1: the MPC skin alone (build.sh tools: skin_png_mpc, to look at it)
 over = {n: os.path.join(DESK, n) for n in os.listdir(DESK)} if os.path.isdir(DESK) else {}
 names = sorted(set(n for n in os.listdir(SKIN) if n.endswith((".json", ".png"))) | set(over))
 files = [(n, over.get(n, os.path.join(SKIN, n))) for n in names]

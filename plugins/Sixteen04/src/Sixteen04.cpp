@@ -1799,7 +1799,7 @@ private:
         {
             if (v < 1 || v > 2 * kJacks) return;
             const int j = v - 1; const bool isOut = j < kJacks;
-            psetq(kJackTap, 0.0f);
+            psetq(kJackTap, 0.0f); tapSeq_.fetch_add(1);
             if (getBool(kShowSwitches))                       // back of the bay: select a column; tap it again = next switch
             {
                 const int col = j % kJacks;
@@ -1845,7 +1845,7 @@ private:
         }
         else if (index == kUnpatch && v)
         {
-            psetq(kUnpatch, 0.0f);
+            psetq(kUnpatch, 0.0f); tapSeq_.fetch_add(1);
             const int in = selIn(), c = cableOf(in);
             if (c >= 0) { psetq(kCable0 + in, -1.0f); say("Unpatched " + colName(true, c) + " -> " + colName(false, in) + "."); }
             else say("Nothing to unpatch here.");
@@ -1904,10 +1904,15 @@ private:
             if (role != seenRole_) syncRoleProxies();
         }
         static const int proxies[8] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem };
+        // A tap is reset to 0 at once (quietly); the host must hear the 0 too, or it still holds the tapped value and
+        // ignores the next tap on the same jack / UNPATCH (Eugene 2026-12-07: could not re-patch LFO 1 after unpatching it).
+        const unsigned taps = tapSeq_.load();
+        const bool tapped = taps != lastTapSeq_; lastTapSeq_ = taps;
         for (int q = 0; q < 8; ++q)
         {
             const float v = get(proxies[q]);
-            if (v != lastProxy_[q]) { lastProxy_[q] = v; notifyHostParameterChanged(proxies[q]); }
+            const bool momentary = proxies[q] == kJackTap || proxies[q] == kUnpatch;
+            if (v != lastProxy_[q] || (momentary && tapped)) { lastProxy_[q] = v; notifyHostParameterChanged(proxies[q]); }
         }
         unsigned seq; { std::lock_guard<std::mutex> m(msgMu_); seq = msgSeq_; }
         if (seq != lastSeq) { lastSeq = seq; psetq(kPatchMsg, getInt(kPatchMsg) ? 0.0f : 1.0f); notifyHostParameterChanged(kPatchMsg); }
@@ -2087,6 +2092,7 @@ private:
     unsigned msgSeq_ = 1;
     float seenDepth_ = -999.0f; int seenMode_ = -1, seenCol_ = -1;
     float lastProxy_[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    std::atomic<unsigned> tapSeq_{ 0 }; unsigned lastTapSeq_ = 0;   // jack taps / UNPATCH presses, for the worker
     int seenRole_ = -1;
     Routes routes_ = {};
     std::atomic<bool> patchDirty_{ true };
