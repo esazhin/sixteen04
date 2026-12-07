@@ -56,6 +56,10 @@ JACKS, COLS = 48, 12               # PATCH: 4 rows x 12 (Eugene 2026-12-06: the 
 P_SHAPE0 = 1081                   # per bus: SHAPE
 P_OUTROLE0, P_INROLE0, P_SELTYPE, P_SELITEM, P_SHOWSW = 1089, 1137, 1185, 1186, 1187   # PATCH: roles, TYPE / ITEM, back view
 P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the nearest tick while quantized)
+# after ANALOG (both builds): NOTE ENTRY per page, its next step (display), COPY / PASTE / copy state per stage
+P_NOTEIN0 = (1260 if "--desktop" in sys.argv else 1252) + 8
+P_NOTESTEP, P_COPY0 = P_NOTEIN0 + 4, P_NOTEIN0 + 5
+P_PASTE0, P_COPYSTATE0 = P_COPY0 + 8, P_COPY0 + 16
 NUM_PARAMS = 1252
 # A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
 # In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
@@ -143,6 +147,7 @@ CAP_W, CAP_H = 40, 24
 LINE_END = 1034                # lines run on to their names at the top of the side panel (faders stay left of x ~1025)
 PX, PW = 1040, 224             # right panel: quick controls (may be covered while the Q-Link pop-up shows)
 # OUTPUTS (VOICE / MIDI OUT) live on the SET page only (Eugene 2026-12-05: free the SEQ panel); rows below move up
+NOTEIN_Y = 548                 # NOTE ENTRY, under PAGES IN USE
 PANEL_ROWS = {"order": 124, "quant": 184, "follow": 244, "drop": 304, "vel": 364, "mode": 424, "pages": 484}
 STEPBTN_X, STEPBTN_Y, STEPBTN_W, STEPBTN_H = 1122, 52, 44, 50   # STEP / RESET / MUTE, right of the line names
 QUANT_SEMIS = {0: 0, 1: 12, 2: 24}   # Quantize choice -> semitone stops (0 = smooth)
@@ -342,7 +347,8 @@ def tap_switch(name, p, rect, hide):
     flick did nothing). The film-strip knob under it only shows the position."""
     return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical", "thumbImage": "sw_thumb_clear.png",
                                   "thumbTrackVisible": False, "revealedImage": "", "handleName": f"Parameter {p}"}, rect, focus="Yes", hide=hide)
-STAGE_CTL = [(0, 92, "rnd"), (98, 62, "alone"), (166, 76, "len"), (248, 56, "mute")]   # x offset, width, kind (under each stage)
+STAGE_CTL = [(0, 60, "copy"), (66, 56, "rnd"), (128, 62, "alone"), (196, 76, "len"), (278, 56, "mute")]   # x offset, width, kind (under each stage)
+STAGE_CTL_W = 334
 
 def hslider_slot(w=108, h=36, track="hslider_track.png", thumb="hslider_thumb.png"):
     """VELOCITY / HUMANIZE: a selectable slot like the SET page's (tap = select, main encoder turns it, white frame
@@ -450,9 +456,14 @@ def seq_tab(local_defs, page):
     # under each stage: RND, ALONE and (while alone) its LENGTH box
     for k in range(2):
         st = 2 * page + k
-        x0 = (step_x(3 + 8 * k) + step_x(4 + 8 * k)) / 2 - 152
+        x0 = (step_x(3 + 8 * k) + step_x(4 + 8 * k)) / 2 - STAGE_CTL_W / 2
         for dx, w, kind in STAGE_CTL:
             r = (x0 + dx, STAGE_Y, w, 24)
+            if kind == "copy":                                # COPY; lit on the copied stage; PASTE on every other stage meanwhile
+                kids.append(button(f"stage {st+1} copy", P_COPY0 + st, 1, 1, "copy", r, when(P_COPYSTATE0 + st, 0, 3)))
+                kids.append(button(f"stage {st+1} copied", P_COPY0 + st, 1, 1, "copied", r, when(P_COPYSTATE0 + st, 1, 3)))
+                kids.append(button(f"stage {st+1} paste", P_PASTE0 + st, 1, 1, "paste", r, when(P_COPYSTATE0 + st, 2, 3)))
+                continue
             if kind == "len":
                 vbox(kids, f"stage {st+1} length", "vbSlen", P_STAGEDIV + st, r, when(P_ALONE + st, 1, 2))
                 continue
@@ -460,12 +471,17 @@ def seq_tab(local_defs, page):
             if kind == "mute":                                # after MUTE: red "SHARES BUS n" when two parts use one bus
                 kids.append(entry(f"stage {st+1} share", "Label",
                                   {"version": 1, "textStyle": text_style(14, "ffff3b30", "SemiBold", "left verticallyCentred"),
-                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHARE + st}"}, (x0 + dx + w + 6, STAGE_Y - 2, 106, 28)))
+                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHARE + st}"}, (x0 + dx + w + 4, STAGE_Y - 2, 88, 28)))
             img = f"stage{st+1}_rnd" if kind == "rnd" else kind
             kids.append(entry(f"stage {st+1} {kind}", "Button",
                               {"version": 2, "onImage": f"{img}_on.png", "offImage": f"{img}_off.png", "buttonId": 1,
                                "numButtonsInGroup": 1, "handleName": f"Parameter {p}", "gestureBehaviour": "Instant"},
                               r, focus="Yes"))
+    # NOTE ENTRY: the next 16 notes played (pads / keys) set this page's faders, step 1 to 16
+    kids.append(button("note entry", P_NOTEIN0 + page, 1, 1, "notein", (PX, NOTEIN_Y, PW, 36)))
+    kids.append(entry("note entry step", "Label", {"version": 1, "textStyle": text_style(17, "fff05a1e", "SemiBold"), "type": "Value",
+                                                   "handleName": f"WithPrefix[]/Parameter {P_NOTESTEP}"}, (PX, NOTEIN_Y + 38, PW, 20),
+                      hide=when(P_NOTEIN0 + page, 1, 2)))
     # ---- right panel ----
     def radio(name, p, labels, y, hide=None, tag=""):
         n = len(labels); w = (PW - 8 * (n - 1)) / n
@@ -928,9 +944,9 @@ def patch_tab():
     return {"version": 1, "tabName": "PATCH", "fnKeyIndex": 2, "fnKeySubIndex": 1,
             "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": []}
 
-def button(name, p, bid, n, img, rect):
+def button(name, p, bid, n, img, rect, hide=None):
     return entry(name, "Button", {"version": 2, "onImage": f"{img}_on.png", "offImage": f"{img}_off.png", "buttonId": bid,
-                                  "numButtonsInGroup": n, "handleName": f"Parameter {p}", "gestureBehaviour": "Instant"}, rect, focus="Yes")
+                                  "numButtonsInGroup": n, "handleName": f"Parameter {p}", "gestureBehaviour": "Instant"}, rect, focus="Yes", hide=hide)
 
 def patch_controls_side():
     """Desktop: the selected jack's controls in a column right of the bay."""
@@ -1334,7 +1350,11 @@ def main():
     d.polygon([(1, 1), (11, 6), (1, 11)], fill=(255, 90, 70, 255))
     im.save(o("hint_pill.png"))
     for st in range(8):
-        make_button(o(f"stage{st+1}_rnd_on.png"), 92, 24, f"STAGE {st+1} · RND", True); make_button(o(f"stage{st+1}_rnd_off.png"), 92, 24, f"STAGE {st+1} · RND", False)
+        make_button(o(f"stage{st+1}_rnd_on.png"), 56, 24, "RND", True); make_button(o(f"stage{st+1}_rnd_off.png"), 56, 24, "RND", False)
+    make_button(o("copy_on.png"), 60, 24, "COPY", False); make_button(o("copy_off.png"), 60, 24, "COPY", False)
+    make_button(o("copied_on.png"), 60, 24, "COPIED", True); make_button(o("copied_off.png"), 60, 24, "COPIED", True)
+    make_button(o("paste_on.png"), 60, 24, "PASTE", True, colour=BLUE); make_button(o("paste_off.png"), 60, 24, "PASTE", True, colour=BLUE)
+    make_button(o("notein_on.png"), PW, 36, "PLAYING NOTES IN...", True, fs=13); make_button(o("notein_off.png"), PW, 36, "NOTE ENTRY: PLAY 16 NOTES", False, fs=12)
     make_button(o("alone_on.png"), 62, 24, "ALONE", True, colour=BLUE); make_button(o("alone_off.png"), 62, 24, "ALONE", False)
     def value_strip(path, labels, w, h, fs):          # a drag / encoder value box: one frame per value
         strip = Image.new("RGBA", (w, h * len(labels)), (0, 0, 0, 0))

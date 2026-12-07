@@ -305,11 +305,15 @@ public:
 #ifdef SIXTEEN04_DESKTOP
         kFModel0 = kPitchShown0 + kSteps,   // desktop only, per bus: FILTER MODEL (CLEAN = the MPC's filter, or a Surge model)
         kAnalog0 = kFModel0 + kBuses,       //   per bus: ANALOG 0-100 % (stack voices differ, drift, sum saturates)
-        kNumParams = kAnalog0 + kBuses
 #else
         kAnalog0 = kPitchShown0 + kSteps,   // per bus: ANALOG 0-100 % (the MPC since 2026-12-06; the desktop has FILTER MODEL first)
-        kNumParams = kAnalog0 + kBuses
 #endif
+        kNoteIn0 = kAnalog0 + kBuses,       // per page: NOTE ENTRY - the next 16 notes played set this page's faders (2026-12-07)
+        kNoteStep = kNoteIn0 + kPages,      //   display: the step the next note goes to (0 = off)
+        kCopy0,                             // per stage: COPY (momentary; the engine keeps the source)
+        kPaste0 = kCopy0 + kStages,         // per stage: PASTE (momentary)
+        kCopyState0 = kPaste0 + kStages,    // per stage, display: 0 = COPY, 1 = the copied stage (COPY lit), 2 = PASTE shown
+        kNumParams = kCopyState0 + kStages
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -476,6 +480,12 @@ public:
             for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), sixteen04hq::modelNames(), 0));
 #endif
             for (int b = 0; b < kBuses; ++b) addParam(mpc::floatParam(n1("analog%d", b).c_str(), n1("B%d Analog", b).c_str(), 0.0f, 100.0f, 0.0f, "%", 0));
+            for (int p = 0; p < kPages; ++p) quiet(mpc::boolParam(n1("notein%d", p).c_str(), n1("P%d Note Entry", p).c_str(), false));
+            { std::vector<std::string> st{ "" }; for (int k = 1; k <= 16; ++k) st.push_back("NEXT: STEP " + std::to_string(k));
+              quiet(mpc::choiceParam("notestep", "Note Entry Step", st, 0)); }
+            for (int s = 0; s < kStages; ++s) quiet(mpc::boolParam(n1("copy%d", s).c_str(), n1("S%d Copy", s).c_str(), false));
+            for (int s = 0; s < kStages; ++s) quiet(mpc::boolParam(n1("paste%d", s).c_str(), n1("S%d Paste", s).c_str(), false));
+            for (int s = 0; s < kStages; ++s) quiet(mpc::intParam(n1("copystate%d", s).c_str(), n1("S%d Copy State", s).c_str(), 0, 2, 0));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
@@ -866,6 +876,20 @@ public:
     {
         if (tlQuiet()) return;                                         // our own patch-state writes
         if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches) { patchControl(index, plain); return; }
+        // A cable / colour / switch / depth / role written by the host (a saved state, automation): the side panel's
+        // proxies follow at once, not at the worker's next pass - a state saved in between kept stale TYPE / ITEM
+        // proxies, and loading it wrote them back over the selected jack's role (host_sim round trip, 2026-12-07).
+        if ((index >= kCable0 && index < kOutJack0) || (index >= kOutRole0 && index < kSelType))
+        { std::lock_guard<std::mutex> lk(patchMu_); syncProxies(); return; }
+        if (index >= kNoteIn0 && index < kNoteIn0 + kPages)          // NOTE ENTRY on a page (one page at a time)
+        {
+            const int p = index - kNoteIn0;
+            if (plain >= 0.5f) { noteInStep_.store(0); noteInPage_.store(p); }
+            else if (noteInPage_.load() == p) noteInPage_.store(-1);
+            return;
+        }
+        if (index >= kCopy0 && index < kCopy0 + kStages) { if (plain >= 0.5f) copyReq_.store(index - kCopy0); return; }
+        if (index >= kPaste0 && index < kPaste0 + kStages) { if (plain >= 0.5f) pasteReq_.store(index - kPaste0); return; }
         if (index == kStepBtn && plain >= 0.5f) stepReq_.store(true);
         if (index == kResetBtn && plain >= 0.5f) resetReq_.store(true);
         if (index == kFollow && plain < 0.5f) followBase_ = -1;      // Follow Off: back to the Base Note
@@ -999,7 +1023,9 @@ public:
             padCv_ = (float)(e.note() - 60) / 12.0f; padVel_ = (float)e.velocity() / 127.0f;     // PAD NOTE / PAD VEL jacks
             if (held_[e.note() & 127]++ == 0) ++heldCount_;     // a count per key: an unrecognised echo of a held key is a second press
             trace('P', e.note(), e.velocity());
-            if (getInt(kFollow) >= 1) followBase_ = e.note();                  // Hold / Gate: the sequence moves there
+            const bool entry = noteInPage_.load(std::memory_order_relaxed) >= 0;   // NOTE ENTRY: the note goes to a fader
+            if (entry) { const unsigned w = noteQW_.load(std::memory_order_relaxed); noteQ_[w % kNoteQ] = e.note(); noteQW_.store(w + 1, std::memory_order_release); }
+            if (getInt(kFollow) >= 1 && !entry) followBase_ = e.note();        // Hold / Gate: the sequence moves there
             else if (getBool(kVoice))                                          // Follow = Off: play the Pad Bus voice
             { padVoice_ = getInt(kPadBus) >= kBuses ? editBus_ : getInt(kPadBus); voiceOn(padVoice_, e.note(), e.velocity()); voiceOwner_[padVoice_] = kPadOwner; padNote_ = e.note(); }
         }
@@ -1924,6 +1950,53 @@ private:
         }
     }
 
+    // --- NOTE ENTRY and stage COPY / PASTE (worker) ------------------------------------
+    void setN(int i, float v) { if (get(i) != v) { set(i, v); notifyHostParameterChanged(i); } }
+    void pulse(int i) { set(i, 0.0f); notifyHostParameterChanged(i); }   // a momentary button: the host must hear the 0
+    // A note into the page's fader: on the page's own BASE NOTE and range (FOLLOW is ignored while entering), folded by
+    // octaves into the range.
+    float faderFor(int note, int page) const
+    {
+        const int lo = getInt(kPageBase0 + page) + kPageBaseLo, semis = rangeSemis();
+        int d = note - lo;
+        while (d < 0) d += 12;
+        while (d > semis) d -= 12;
+        return (float)d / (float)semis;
+    }
+    void editWorker(int& lastStep)
+    {
+        int p = noteInPage_.load();
+        for (const unsigned w = noteQW_.load(std::memory_order_acquire); noteQR_ != w; ++noteQR_)
+        {
+            const int note = noteQ_[noteQR_ % kNoteQ];
+            if (p < 0) continue;                                       // entry ended: drop what is left
+            const int k = noteInStep_.load();
+            if (k < 16) setN(kPitch0 + 16 * p + k, faderFor(note, p));
+            if (k + 1 >= 16) { noteInPage_.store(-1); p = -1; } else noteInStep_.store(k + 1);
+        }
+        for (int q = 0; q < kPages; ++q) setN(kNoteIn0 + q, q == p ? 1.0f : 0.0f);
+        const int step = p >= 0 ? noteInStep_.load() + 1 : 0;
+        if (step != lastStep) { lastStep = step; set(kNoteStep, (float)step); notifyHostParameterChanged(kNoteStep); }
+        const int c = copyReq_.exchange(-1);
+        if (c >= 0) { pulse(kCopy0 + c); copySrc_ = copySrc_ == c ? -1 : c; }   // COPY again on the source = cancel
+        const int t = pasteReq_.exchange(-1);
+        if (t >= 0)
+        {
+            pulse(kPaste0 + t);
+            if (copySrc_ >= 0 && copySrc_ != t)
+            {
+                for (int i = 0; i < 8; ++i)
+                    for (int base : { (int)kPitch0, (int)kBus0, (int)kPlay0, (int)kCtl0, (int)kCtlOn0 })
+                        setN(base + 8 * t + i, get(base + 8 * copySrc_ + i));
+                for (int base : { (int)kStageRnd0, (int)kStandalone0, (int)kStageDiv0, (int)kStageBus0 })
+                    setN(base + t, get(base + copySrc_));
+                copySrc_ = -1;
+            }
+        }
+        for (int st = 0; st < kStages; ++st)
+            setN(kCopyState0 + st, copySrc_ < 0 ? 0.0f : st == copySrc_ ? 1.0f : 2.0f);
+    }
+
     // --- playhead LEDs --------------------------------------------------------
     // The audio thread only stores the steps; a worker reports them to the MPC (never host calls from process()).
     void workerLoop()
@@ -1943,10 +2016,11 @@ private:
         auto lastDiag = clock::now();
         int pOut[kJacks], pIn[kJacks], pView[kJacks], pSrc[kJacks], pNote[1] = { -1 };
         for (int k = 0; k < kJacks; ++k) { pOut[k] = pIn[k] = pView[k] = -1; pSrc[k] = -2; }
-        unsigned pSeq = ~0u; std::string pInfo = "?";
+        unsigned pSeq = ~0u; std::string pInfo = "?"; int noteStepShown = -1;
         while (!quit_.load())
         {
             patchWorker(pOut, pIn, pView, pSrc, pNote, pSeq, pInfo);
+            editWorker(noteStepShown);
             // 1. playhead LEDs, one per stage
             for (int s = 0; s < kStages; ++s)
             {
@@ -2092,7 +2166,13 @@ private:
     unsigned msgSeq_ = 1;
     float seenDepth_ = -999.0f; int seenMode_ = -1, seenCol_ = -1;
     float lastProxy_[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
-    std::atomic<unsigned> tapSeq_{ 0 }; unsigned lastTapSeq_ = 0;   // jack taps / UNPATCH presses, for the worker
+    std::atomic<unsigned> tapSeq_{ 0 }; unsigned lastTapSeq_ = 0;
+    // NOTE ENTRY / stage COPY-PASTE (2026-12-07): the host thread records the request, the worker does the edits and
+    // tells the host (never host calls from setParameter or the audio thread).
+    static constexpr int kNoteQ = 64;
+    std::atomic<int> noteInPage_{ -1 }, noteInStep_{ 0 }, copyReq_{ -1 }, pasteReq_{ -1 };
+    int noteQ_[kNoteQ] = {}; std::atomic<unsigned> noteQW_{ 0 }; unsigned noteQR_ = 0;
+    int copySrc_ = -1;   // jack taps / UNPATCH presses, for the worker
     int seenRole_ = -1;
     Routes routes_ = {};
     std::atomic<bool> patchDirty_{ true };
