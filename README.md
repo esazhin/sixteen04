@@ -60,7 +60,7 @@ More on the desktop build in [desktop/README.md](desktop/README.md).
 
 ## Licence and credits
 
-* Sixteen04: MIT, (c) 2026 Evgeny Sazhin. See [LICENSE](LICENSE).
+* Sixteen04: MIT, (c) 2026 esazhin. See [LICENSE](LICENSE).
 * The desktop CLAP binary links the Surge Synth Team's sst libraries and is distributed under GPL-3.0
   ([desktop/LICENSE](desktop/LICENSE)). The MPC plugin contains no GPL code.
 * Built with Akai's MPC plugin SDK (MIT, inMusic Brands). Fonts: Titillium Web and Fira Sans (SIL OFL).
