@@ -1,0 +1,12 @@
+{
+  "id": "sixteen04",
+  "name": "Sixteen04",
+  "author": "esazhin",
+  "repo": "esazhin/sixteen04",
+  "kind": "instrument",
+  "license": "MIT",
+  "summary": "1601-style step sequencer: 4 pages of 16 lit faders, lanes, 8 voices with stacks, patchbay, FX and MIDI out. Tested on MPC Live III, OS 3.10.1.",
+  "style": "groovebox",
+  "tags": ["sequencer", "step-sequencer", "analog", "patchbay", "arp-1601-style"],
+  "screenshot": "https://raw.githubusercontent.com/esazhin/sixteen04/v0.2.2/docs/screenshots/seq.png"
+}

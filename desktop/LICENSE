@@ -1,0 +1,14 @@
+Sixteen04 desktop (CLAP) build
+
+The Sixteen04.clap binary built from this folder links these GPL-3.0 libraries
+(git submodules in desktop/external):
+
+  sst-basic-blocks, sst-filters, sst-waveshapers, sst-effects
+  (c) the Surge Synth Team, https://github.com/surge-synthesizer
+
+so the binary as a whole is distributed under the GNU General Public License,
+version 3 or later: https://www.gnu.org/licenses/gpl-3.0.html
+
+Sixteen04's own source (this folder and plugins/Sixteen04/src) is MIT, see
+../LICENSE. CLAP headers (desktop/external/clap) are MIT, (c) Alexandre Bique.
+Fonts (desktop/fonts) are under the SIL Open Font License.
