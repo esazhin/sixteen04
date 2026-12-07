@@ -6,3 +6,6 @@ __pycache__/
 # reference material (manuals, photos, renders): third-party copyright, kept locally only
 refs/
 desktop/build/
+# design notes and mock-ups: kept locally, not published (Eugene 2026-12-07)
+mockup/
+docs/panel-research.md
