@@ -16831,7 +16831,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26735,6 +26739,13 @@
                 ]
             },
             {
+                "key": "Parameter 1353",
+                "value": [
+                    "Sync",
+                    "Free"
+                ]
+            },
+            {
                 "key": "Parameter 579",
                 "value": [
                     "1/16",
@@ -26771,7 +26782,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26800,7 +26815,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26829,7 +26848,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26858,7 +26881,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26885,7 +26912,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26925,7 +26956,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -26965,7 +27000,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -27005,7 +27044,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -27045,7 +27088,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -27085,7 +27132,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -27125,7 +27176,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -27165,7 +27220,11 @@
                     "1/8T",
                     "1/16",
                     "1/16T",
-                    "1/32"
+                    "1/32",
+                    "1/32T",
+                    "1/64",
+                    "1/64T",
+                    "1/128"
                 ]
             },
             {
@@ -90502,12 +90561,15 @@
                                 ]
                             },
                             "bounds": {
-                                "version": 1,
+                                "version": 2,
                                 "acceptsHWFocus": "Yes",
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "526.0 150 52 388"
+                                "bounds": "526.0 150 52 388",
+                                "additionalInvalidatingHandles": [
+                                    "IndexedEnabling/0/2/Parameter 1353"
+                                ]
                             }
                         },
                         {
@@ -90539,12 +90601,87 @@
                                 "map": []
                             },
                             "bounds": {
-                                "version": 1,
+                                "version": 2,
                                 "acceptsHWFocus": "No",
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "523 548 58 20"
+                                "bounds": "523 548 58 20",
+                                "additionalInvalidatingHandles": [
+                                    "IndexedEnabling/0/2/Parameter 1353"
+                                ]
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "fader TIME 1354",
+                                "type": "ledFader2",
+                                "data": {
+                                    "version": 1,
+                                    "handleName": "Data"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": [
+                                    {
+                                        "key": "Data",
+                                        "value": "Parameter 1354"
+                                    }
+                                ]
+                            },
+                            "bounds": {
+                                "version": 2,
+                                "acceptsHWFocus": "Yes",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "526.0 150 52 388",
+                                "additionalInvalidatingHandles": [
+                                    "IndexedEnabling/1/2/Parameter 1353"
+                                ]
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "value 1354",
+                                "type": "Label",
+                                "data": {
+                                    "version": 1,
+                                    "textStyle": {
+                                        "version": 1,
+                                        "font": {
+                                            "version": 1,
+                                            "name": "Titillium Web",
+                                            "style": "Regular",
+                                            "height": 13.0
+                                        },
+                                        "colour": "ffcfcac0",
+                                        "justification": "horizontallyCentred verticallyCentred",
+                                        "case": "Original"
+                                    },
+                                    "type": "Value",
+                                    "handleName": "WithPrefix[]/Parameter 1354"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 2,
+                                "acceptsHWFocus": "No",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "523 548 58 20",
+                                "additionalInvalidatingHandles": [
+                                    "IndexedEnabling/1/2/Parameter 1353"
+                                ]
                             }
                         },
                         {
@@ -91065,6 +91202,64 @@
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
                                 "bounds": "804 52 98 30"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "delay SYNC",
+                                "type": "Button",
+                                "data": {
+                                    "version": 2,
+                                    "onImage": "dlsync0_on.png",
+                                    "offImage": "dlsync0_off.png",
+                                    "buttonId": 0,
+                                    "numButtonsInGroup": 2,
+                                    "handleName": "Parameter 1353",
+                                    "gestureBehaviour": "Instant"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "Yes",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "930 52 78 30"
+                            }
+                        },
+                        {
+                            "version": 2,
+                            "componentData": {
+                                "version": 1,
+                                "name": "delay FREE",
+                                "type": "Button",
+                                "data": {
+                                    "version": 2,
+                                    "onImage": "dlsync1_on.png",
+                                    "offImage": "dlsync1_off.png",
+                                    "buttonId": 1,
+                                    "numButtonsInGroup": 2,
+                                    "handleName": "Parameter 1353",
+                                    "gestureBehaviour": "Instant"
+                                }
+                            },
+                            "handle remapping": {
+                                "version": 1,
+                                "map": []
+                            },
+                            "bounds": {
+                                "version": 1,
+                                "acceptsHWFocus": "Yes",
+                                "showWhenDataModelInvalid": "Show",
+                                "whenVisible": "Always",
+                                "boundsType": "Absolute",
+                                "bounds": "1014 52 78 30"
                             }
                         },
                         {

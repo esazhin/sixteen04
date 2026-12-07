@@ -29,7 +29,7 @@ static Stats play(bool accent, int vel, std::initializer_list<std::pair<int, flo
     for (int b = 0; b < 30; ++b)                                   // first ~170 ms: the accent sweep lives here
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 256; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         for (float x : buf[0]) { e += (double)x * x; d += (double)(x - prev) * (x - prev); prev = x; s.finite &= std::isfinite(x); ++n; }
     }
     s.rms = std::sqrt(e / n); s.bright = std::sqrt(d / n) / (s.rms + 1e-12);   // derivative / level ~ brightness

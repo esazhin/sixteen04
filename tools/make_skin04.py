@@ -61,6 +61,7 @@ P_NOTEIN0 = (1260 if "--desktop" in sys.argv else 1252) + 8
 P_NOTESTEP, P_COPY0 = P_NOTEIN0 + 4, P_NOTEIN0 + 5
 P_PASTE0, P_COPYSTATE0 = P_COPY0 + 8, P_COPY0 + 16
 P_CELLVIEW0 = P_COPYSTATE0 + 8    # OUT matrix square per stage * 8 + bus: line-3 bus + 2 * (0 / played / shared)
+P_DLSYNC, P_DLFREE = P_CELLVIEW0 + 64, P_CELLVIEW0 + 65   # DELAY SYNC / FREE and FREE TIME (0.3.0)
 NUM_PARAMS = 1252
 # A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
 # In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
@@ -130,7 +131,7 @@ def pv(bus, k): return P_BUSV0 + bus * KVP + k
 STEPS = 16                     # per page
 PAGES = 4
 TOTAL = 64
-DIVS = ["1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"]
+DIVS = ["1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64", "1/64T", "1/128"]
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 note_name = lambda n: NOTE_NAMES[n % 12] + str(n // 12 - 2)   # MPC naming: 60 = C3
 
@@ -770,15 +771,22 @@ def fx_tab():
     kids = [entry("background", "Image", image("bg_fx.png"), (0, 0, 1280, 628))]
     for p, nm, gi, x in FX_LAYOUT[0]:
         rect = (x - VF_W / 2, VF_Y - 8, VF_W, VF_H + 16)
-        kids.append(entry(f"fader {nm} {p}", f"ledFader{gi}", {"version": 1, "handleName": "Data"}, rect, focus="Yes",
-                          remap=[{"key": "Data", "value": f"Parameter {p}"}]))
-        kids.append(entry(f"value {p}", "Label", {"version": 1, "textStyle": text_style(13, "ffcfcac0", "Regular"), "type": "Value",
-                                                  "handleName": f"WithPrefix[]/Parameter {p}"}, (x - 29, VALUE_Y, 58, 20)))
+        # DELAY TIME: SYNC = note lengths, FREE = FREE TIME in ms (same place, shown by the SYNC/FREE switch)
+        for q, cond in ([(P_DL_TIME, when(P_DLSYNC, 0, 2)), (P_DLFREE, when(P_DLSYNC, 1, 2))] if p == P_DL_TIME else [(p, None)]):
+            kids.append(entry(f"fader {nm} {q}", f"ledFader{gi}", {"version": 1, "handleName": "Data"}, rect, focus="Yes",
+                              remap=[{"key": "Data", "value": f"Parameter {q}"}], hide=cond))
+            kids.append(entry(f"value {q}", "Label", {"version": 1, "textStyle": text_style(13, "ffcfcac0", "Regular"), "type": "Value",
+                                                      "handleName": f"WithPrefix[]/Parameter {q}"}, (x - 29, VALUE_Y, 58, 20), hide=cond))
     for k, lab in enumerate(("INTERNAL", "OUTPUTS")):
         kids.append(entry(f"fx mode {lab}", "Button",
                           {"version": 2, "onImage": f"fxmode{k}_on.png", "offImage": f"fxmode{k}_off.png", "buttonId": k,
                            "numButtonsInGroup": 2, "handleName": f"Parameter {P_FXMODE}", "gestureBehaviour": "Instant"},
                           (700 + k * 104, 52, 98, 30), focus="Yes"))
+    for k, lab in enumerate(("SYNC", "FREE")):
+        kids.append(entry(f"delay {lab}", "Button",
+                          {"version": 2, "onImage": f"dlsync{k}_on.png", "offImage": f"dlsync{k}_off.png", "buttonId": k,
+                           "numButtonsInGroup": 2, "handleName": f"Parameter {P_DLSYNC}", "gestureBehaviour": "Instant"},
+                          (930 + k * 84, 52, 78, 30), focus="Yes"))
     for k in range(2):
         kids.append(entry(f"fx hint {k}", "Image", image(f"fxhint{k}.png"), (24, 578, 990, 44), hide=when(P_FXMODE, k, 2)))
     return {"version": 1, "tabName": "FX", "fnKeyIndex": 2, "fnKeySubIndex": 0,
@@ -1203,7 +1211,7 @@ def replacement_strings():
           *[(P_COLMODE0 + k, ["N", "H", "T"]) for k in range(JACKS)], (P_SHOWSW, ["Off", "On"]),
           *[(P_OUTROLE0 + k, role_list(True)) for k in range(JACKS)], *[(P_INROLE0 + k, role_list(False)) for k in range(JACKS)],
           *[(P_PMUTE + k, ["Off", "On"]) for k in range(4)], *[(P_PLOCK + k, ["Off", "On"]) for k in range(4)], *[(P_PUSE + k, ["Off", "On"]) for k in range(4)], *[(P_SMUTE + k, ["Off", "On"]) for k in range(8)],
-          *[(ps(b, ST_BLENDWAVE), ["Sine", "Triangle", "Saw", "Square", "Pulse", "Noise"]) for b in range(8)], (P_FXMODE, ["Internal", "Outputs"]), (P_DL_TIME, ["1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2"])]
+          *[(ps(b, ST_BLENDWAVE), ["Sine", "Triangle", "Saw", "Square", "Pulse", "Noise"]) for b in range(8)], (P_FXMODE, ["Internal", "Outputs"]), (P_DLSYNC, ["Sync", "Free"]), (P_DL_TIME, ["1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2"])]
     for pg in range(PAGES):
         rs += [(P_PAGELANE + pg, ["Chain", "Lane"]), (P_PAGEORDER + pg, ["FW", "BW", "RND", "OSC"]), (P_PAGEDIV + pg, DIVS)]
     for st in range(8):
@@ -1256,6 +1264,8 @@ def main():
     ImageDraw.Draw(img_ := Image.open(o("bg_fx.png"))).text((612, 61), "SENDS GO TO", font=font(10), fill=ORANGE); img_.save(o("bg_fx.png"))
     for k, lab in enumerate(("INTERNAL", "OUTPUTS")):
         make_button(o(f"fxmode{k}_on.png"), 98, 30, lab, True, colour=BLUE if k else None); make_button(o(f"fxmode{k}_off.png"), 98, 30, lab, False)
+    for k, lab in enumerate(("DLY SYNC", "DLY FREE")):
+        make_button(o(f"dlsync{k}_on.png"), 78, 30, lab, True, colour=(86, 240, 106) if k else None); make_button(o(f"dlsync{k}_off.png"), 78, 30, lab, False)
     for k, lines in enumerate((
             ["INTERNAL: each bus's SEND 1-4 (its VOICE page) feed DRIVE / CHORUS / DELAY / REVERB here; RETURN sets how much",
              "of each comes back into the main output. The MPC's insert effects on this track process the whole mix after that."],

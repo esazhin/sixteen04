@@ -31,7 +31,7 @@ static std::vector<float> render(std::initializer_list<std::pair<int, float>> se
     for (int done = 0; done < frames; done += 512)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         out.insert(out.end(), buf[0].begin(), buf[0].end());
     }
     out.erase(out.begin(), out.begin() + 4410);                  // skip the attack

@@ -31,7 +31,7 @@ static std::vector<float> render(std::initializer_list<std::pair<int, float>> se
     for (int done = 0; done < frames; done += 512)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         out.insert(out.end(), buf[0].begin(), buf[0].end());
     }
     out.erase(out.begin(), out.begin() + 4410);                  // skip the attack
@@ -98,7 +98,7 @@ int main()
             p.voiceOn(2, 38, 100);
             std::vector<float> x;
             for (int done = 0; done < 44100 * 3; done += 512)
-            { mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0; p.renderVoice(c); x.insert(x.end(), buf[0].begin(), buf[0].end()); }
+            { mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0; p.renderVoice(c, false); x.insert(x.end(), buf[0].begin(), buf[0].end()); }
             double pk = 0, d2 = 0; for (size_t i = 4410; i + 1 < x.size(); ++i) { pk = std::max(pk, (double)std::fabs(x[i])); d2 = std::max(d2, (double)std::fabs(x[i + 1] - 2 * x[i] + x[i - 1])); }
             // a 73 Hz sine's second difference is (2 pi 73 / 44100)^2 x peak ~ 1e-4 x peak; a 2 ms slew of a 60 % drop ~ 2e-2 x peak
             CHECK(pk > 0.02 && d2 < 0.03 * pk, "pumped bass: a step of %.4f on a peak of %.3f (LEVEL jumped)", d2, pk);
@@ -155,7 +155,7 @@ int main()
         {
             p.set(M, 100.0f * blk / (44100 / 64));
             mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 64; c.sampleRate = 44100.0;
-            p.renderVoice(c);
+            p.renderVoice(c, false);
             for (int i = 0; i < 64; ++i) { if (blk > 20) worst = std::max(worst, std::fabs(buf[0][i] - prev)); prev = buf[0][i]; peak = std::max(peak, (double)std::fabs(buf[0][i])); }
         }
         // a 440 Hz sine of amplitude A moves at most 2*pi*440/44100*A per sample; allow 3x for the filters' ringing

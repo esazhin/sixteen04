@@ -35,7 +35,7 @@ static double brightness(float fAtk, float fSus, int from, int to, float fDec = 
     for (int b = 0; b < to; ++b)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         for (int i = 0; i < 512; ++i) { const float x = buf[0][i]; if (b >= from) { d2 += (x - last) * (x - last); x2 += x * x; } last = x; }
     }
     return std::sqrt(d2 / (x2 + 1e-30));

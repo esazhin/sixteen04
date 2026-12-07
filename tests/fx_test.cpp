@@ -33,7 +33,7 @@ static Res play(std::initializer_list<std::pair<int, float>> set, int block = 51
     {
         if (b == off) p.voices_[0].env.noteOff();
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = block; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         for (int i = 0; i < block; ++i)
         {
             const double m = (double)buf[0][i] * buf[0][i] + (double)buf[1][i] * buf[1][i];
@@ -75,6 +75,18 @@ int main()
     CHECK(std::fabs(outs.main - dry.main) < 1e-6 * dry.main, "OUTPUTS: the main pair should be dry");
     const Res big = play({ { S + 3, 100.0f }, { P::kRvRet, 100.0f } }, 4096);   // blocks larger than the chunk
     CHECK(std::fabs(big.main - rv.main) < 0.02 * rv.main, "4096-frame blocks should sound the same (%.3f vs %.3f)", big.main, rv.main);
+    {   // 0.3.0 DELAY FREE: short times + high feedback ring on (a resonator); the tail outlasts SYNC's, stays finite.
+        const int S2 = S + 2;
+        for (float ft : { 0.0f, 25.0f, 50.0f })
+        {
+            const Res ring = play({ { S2, 100.0f }, { P::kDlRet, 100.0f }, { P::kDlSync, 1.0f }, { P::kDlFree, ft }, { P::kDlFb, 95.0f }, { P::kDlTone, 100.0f } });
+            std::printf("delay FREE %.0f (%.1f ms) fb 95: main %.3f tail %.5f\n", ft, P::dlFreeMs(ft), ring.main, ring.tail);
+            CHECK(ring.finite, "delay FREE %.0f: non-finite", ft);
+            CHECK(ring.tail > dry.tail * 2 + 1e-4, "delay FREE %.0f: no ringing tail", ft);
+            CHECK(ring.main < dry.main * 200, "delay FREE %.0f: blew up", ft);
+        }
+        CHECK(std::fabs(P::dlFreeMs(0.0f) - 0.2f) < 1e-4 && std::fabs(P::dlFreeMs(50.0f) - 20.0f) < 1e-2 && std::fabs(P::dlFreeMs(100.0f) - 2000.0f) < 0.5f, "FREE TIME mapping");
+    }
     std::printf(fails ? "FAIL\n" : "PASS\n");
     return fails ? 1 : 0;
 }

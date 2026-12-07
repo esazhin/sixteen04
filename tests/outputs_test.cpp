@@ -30,7 +30,7 @@ static std::vector<double> render(bool separate, float send[4], bool nullSends =
     for (int blk = 0; blk < 40; ++blk)
     {
         mpc::ProcessContext c; c.outputs = outs.data(); c.numOutputs = 24; c.numFrames = 256; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         for (int ch = 0; ch < 24; ++ch) if (outs[ch]) for (float x : buf[ch]) e[ch] += (double)x * x;
     }
     return e;

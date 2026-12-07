@@ -31,7 +31,7 @@ static void render(P& p, int blocks, double& rms, int& zc)
     for (int b = 0; b < blocks; ++b)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         for (int i = 0; i < 512; ++i) { const float x = buf[0][i]; s += x * x; sum += x; ++cnt; if (x > 0) ++pos; if ((x >= 0) != (last >= 0)) ++zc; last = x; }
     }
     rms = std::sqrt(s / (double)cnt); g_mean = sum / (double)cnt; g_pos = (double)pos / (double)cnt;

@@ -57,8 +57,10 @@ std::string noteName(int n)
     n = n < 0 ? 0 : (n > 127 ? 127 : n);
     return std::string(kNoteNames[n % 12]) + std::to_string(n / 12 - 2);   // MPC naming: note 60 = C3
 }
-const double kDivBeats[8] = { 4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 };
-const std::vector<std::string> kDivNames = { "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" };
+// Appended only (saved choices are indices): 1/32T .. 1/128 came in 0.3.0.
+const double kDivBeats[] = { 4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125, 1.0 / 12.0, 1.0 / 16.0, 1.0 / 24.0, 1.0 / 32.0 };
+constexpr int kNumDivs = (int)(sizeof(kDivBeats) / sizeof(kDivBeats[0]));
+const std::vector<std::string> kDivNames = { "1/1", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T", "1/64", "1/64T", "1/128" };
 const std::vector<std::string> kBusNames = { "Bus 1", "Bus 2", "Bus 3", "Bus 4", "Bus 5", "Bus 6", "Bus 7", "Bus 8" };
 const std::vector<std::string> kOrderNames = { "FW", "BW", "RND", "OSC" };
 constexpr int kBuses = 8, kVP = 22;
@@ -315,7 +317,9 @@ public:
         kCopyState0 = kPaste0 + kStages,    // per stage, display: 0 = COPY, 1 = the copied stage (COPY lit), 2 = PASTE shown
         kCellView0 = kCopyState0 + kStages, // OUT matrix, per stage s and bus b (s * 8 + b), display: (the stage's line-3 bus)
                                             //   + 2 * (0 not played / 1 the stage plays there / 2 ... and another part too)
-        kNumParams = kCellView0 + kStages * kBuses
+        kDlSync = kCellView0 + kStages * kBuses,   // DELAY: SYNC (TIME = note lengths) / FREE (FREE TIME in ms, down to 0.2 ms:
+        kDlFree,                            //   with high feedback the delay rings at a pitch, a resonator) (0.3.0)
+        kNumParams
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -492,10 +496,12 @@ public:
                 quiet(mpc::intParam(("cell" + std::to_string(k / kBuses + 1) + "_" + std::to_string(k % kBuses + 1)).c_str(),
                                     ("S" + std::to_string(k / kBuses + 1) + " Bus " + std::to_string(k % kBuses + 1) + " View").c_str(), 0, 5, 0));
         }
+        addParam(mpc::choiceParam("dlsync", "Delay Sync", { "Sync", "Free" }, 0));
+        addParam(mpc::floatParam("dlfree", "Delay Free Time", 0.0f, 100.0f, 62.0f));   // 0.2 ms * 10000^(v/100): 50 = 20 ms
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
         for (long long& t : sentOffAt_) t = -1;
-        drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f);   // until prepare()
+        drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f); comb_.prepare(44100.0f);   // until prepare()
 #ifndef SIXTEEN04_DESKTOP
         port_.open("Sixteen04", "Out");                     // (desktop: notes go to the host's note output instead)
 #endif
@@ -842,7 +848,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 203;                 // 0.2.3
+        i.version = 300;                 // 0.3.0
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
@@ -867,7 +873,7 @@ public:
             for (int k = 0; k < kMaxStack; ++k) { Voice& v = voices_[b]; v.tolSemi[k] = u(); v.tolCut[k] = u(); v.tolLvl[k] = u(); v.driftTo[k] = u(); v.drift[k] = v.driftTo[k]; }
         }
         (void)maxBlock;                                   // the render works in chunks of at most kChunk frames
-        drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_);
+        drive_.prepare(sr_); chorus_.prepare(sr_); delay_.prepare(sr_); reverb_.prepare(sr_); comb_.prepare(sr_);
     }
     void reset() override
     {
@@ -876,7 +882,7 @@ public:
             v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset();
             v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
         }
-        drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset();
+        drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset(); comb_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
     }
 
@@ -911,6 +917,12 @@ public:
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index == kDlFree)
+        {
+            const float ms = dlFreeMs(plain); char b[24];
+            if (ms < 10.0f) { std::snprintf(b, sizeof b, "%.1f ms", ms); out = b; } else out = sixteen04::msText(ms);
+            return true;
+        }
         if (index >= kInJack0 && index < kInJack0 + kJacks)
         { const int c = getInt(kCable0 + index - kInJack0); out = c >= 0 ? "<" + colName(true, c) : ""; return true; }
         if (index >= kOutRole0 && index < kOutRole0 + kJacks) { out = outRoleName((int)std::lround(plain)); return true; }
@@ -1118,19 +1130,22 @@ public:
                         if (l == timed) noteGap(nowUs);
                         doStep(l);
                         L.offPpq = (double)k * len + len * (double)gatePct() / 100.0;
+                        L.lastBound = (double)k * len;
                     }
                     L.sentTo = ppq;
                     if ((double)k * len > L.sentTo) L.sentTo = (double)k * len;     // ppq a hair below the boundary it just played
                 }
-                if (L.note >= 0 && ppq + blk >= L.offPpq && !tieNext(l)) lineOff(l);
+                if (L.note >= 0 && ppq + 1e-9 >= L.offPpq && !tieNext(l)) lineOff(l);
             }
+            segPpq_ = ppq; segBlk_ = blk;
+            cycleEnd_ = (t.cycling && t.cycleEndPpq > t.cycleStartPpq) ? t.cycleEndPpq : -1.0;
         }
         else if (wasPlaying_) { allLinesOff(); for (int l = 0; l < kLines; ++l) setPos(l, -1); }
         wasPlaying_ = playing;
 
         renderPlaying_ = playing;
         barBeats_ = (t.valid && t.timeSigDenominator > 0) ? (double)t.timeSigNumerator * 4.0 / (double)t.timeSigDenominator : 4.0;
-        renderVoice(ctx);
+        renderVoice(ctx, playing);
         frames_ += n;
     }
 
@@ -1141,7 +1156,7 @@ private:
         sixteen01::StepOrder order;
         int pos = -1, note = -1, chan = 0, voice = -1;
         unsigned steps = 0;                                   // boundaries played (tests, diagnostics)
-        double offPpq = 0.0, sentTo = 0.0;
+        double offPpq = 0.0, sentTo = 0.0, lastBound = -1.0;   // lastBound: the grid point of the last step (tests)
         bool wasActive = false;
     };
 
@@ -1205,7 +1220,7 @@ private:
     double lineLen(int l) const
     {
         const int d = l == 0 ? getInt(kDiv) : (l <= kPages ? getInt(kPageDiv0 + l - 1) : getInt(kStageDiv0 + l - 1 - kPages));
-        return kDivBeats[d < 0 ? 0 : (d > 7 ? 7 : d)];
+        return kDivBeats[d < 0 ? 0 : (d >= kNumDivs ? kNumDivs - 1 : d)];
     }
     // Step order lives in step_order.h; a line sees the steps of other lines as SKIP.
     void syncOrder(int l)
@@ -1448,10 +1463,58 @@ private:
         if (getBool(kLfo0 + b * kLP + kLfoRetrig)) { lfoPh_[b] = 0.0; lfoSh_[b] = rndBi(); }
     }
     // Audio: zero the outputs, then render in chunks (the send buffers hold kChunk frames).
-    void renderVoice(mpc::ProcessContext& ctx)
+    // Steps inside the block (sample-accurate): the block start was handled in process(); later boundaries and
+    // note ends split the render, so short lengths (down to 1/128) play every step on time, not one per block.
+    // A boundary on a bar line waits for the next block start, as before 0.3.0: a loop end is a bar line and the
+    // host only wraps at a block start (firing it mid-block would play the downbeat twice, Live III 2026-12-04).
+    double frameOf(double b, int n) const { return std::ceil((b - segPpq_) / segBlk_ * (double)n - 1e-6); }
+    bool onBar(double b) const { const double r = std::fmod(b + 1e-7, barBeats_); return r < 2e-7; }
+    int nextEvent(int done, int n) const
     {
-        for (int c = 0; c < ctx.numOutputs; ++c) if (float* o = ctx.outputs[c]) for (int i = 0; i < ctx.numFrames; ++i) o[i] = 0.0f;
-        for (int off = 0; off < ctx.numFrames; off += kChunk) renderChunk(ctx, off, std::min(kChunk, ctx.numFrames - off));
+        int best = n;
+        for (int l = 0; l < kLines; ++l)
+        {
+            if (!plan_.active[l]) continue;
+            const Line& L = lines_[l];
+            const double len = lineLen(l);
+            const double nb = (std::floor(L.sentTo / len + 1e-9) + 1.0) * len;     // its next boundary
+            if (!onBar(nb) && (cycleEnd_ < 0.0 || nb < cycleEnd_ - 1e-9))
+            { const double f = frameOf(nb, n); if (f > done && f < best) best = (int)f; }
+            if (L.note >= 0 && L.offPpq < 1e29) { const double f = frameOf(L.offPpq, n); if (f > done && f < best) best = (int)f; }
+        }
+        return best;
+    }
+    void stepAt(int f, int n)
+    {
+        const double ppq = segPpq_ + segBlk_ * (double)f / (double)n;
+        for (int l = 0; l < kLines; ++l)
+        {
+            if (!plan_.active[l]) continue;
+            Line& L = lines_[l];
+            const double len = lineLen(l);
+            const long long k = (long long)std::floor(ppq / len + 1e-9);
+            if ((double)k * len > L.sentTo && !onBar((double)k * len) && (cycleEnd_ < 0.0 || (double)k * len < cycleEnd_ - 1e-9))
+            {
+                doStep(l);
+                L.offPpq = (double)k * len + len * (double)gatePct() / 100.0;
+                L.sentTo = (double)k * len;
+                L.lastBound = L.sentTo;
+            }
+            if (L.note >= 0 && ppq + 1e-9 >= L.offPpq && !tieNext(l)) lineOff(l);
+        }
+    }
+    void renderVoice(mpc::ProcessContext& ctx, bool playing)
+    {
+        const int n = ctx.numFrames;
+        for (int c = 0; c < ctx.numOutputs; ++c) if (float* o = ctx.outputs[c]) for (int i = 0; i < n; ++i) o[i] = 0.0f;
+        int done = 0;
+        while (done < n)
+        {
+            const int end = (playing && segBlk_ > 0.0) ? nextEvent(done, n) : n;
+            for (int off = done; off < end; off += kChunk) renderChunk(ctx, off, std::min(kChunk, end - off));
+            done = end;
+            if (done < n) stepAt(done, n);
+        }
     }
     void renderChunk(mpc::ProcessContext& ctx, int off, int n)
     {
@@ -1659,14 +1722,25 @@ private:
         drive_.set(mod(kDDrive, get(kDrvAmt) / 100.0f, 1.0f), get(kDrvTone) / 100.0f, get(kDrvLowCut) / 100.0f);
         chorus_.set(get(kChRate), mod(kDChorus, get(kChDepth) / 100.0f, 1.0f), get(kChDelay) / 100.0f);
         const int dt = getInt(kDlTime);
-        delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
+        const bool dlFree = getInt(kDlSync) == 1;
+        if (dlFree)          // FREE: our own ping-pong on every platform (exact short taps: a comb / resonator)
+        {
+            // FEEDBACK = how long it rings: below 20 ms it is the feedback per 40 ms (one echo pair at 20 ms), so a 2 ms
+            // comb rings as long as a 20 ms echo instead of dying 10 times faster (the gain per pass rises towards 1).
+            const float ms = dlFreeMs(get(kDlFree)), fb = mod(kDDlyFb, get(kDlFb) / 100.0f, 0.97f);
+            const float g = ms < 20.0f ? std::min(0.998f, std::pow(fb, ms / 20.0f)) : fb;
+            comb_.set(ms * 0.001f, g, get(kDlTone) / 100.0f);
+            if (!combWas_) comb_.reset();
+        }
+        combWas_ = dlFree;
+        if (!dlFree) delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
         reverb_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
         for (int i = 0; i < n; ++i)
         {
             float l = 0.0f, r = 0.0f, a, b;
             if (ret[0] > 0.0f) { const float y = drive_.process(send_[0][(size_t)i]) * ret[0]; l += y; r += y; }
             if (ret[1] > 0.0f) { chorus_.process(send_[1][(size_t)i], a, b); l += a * ret[1]; r += b * ret[1]; }
-            if (ret[2] > 0.0f) { delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
+            if (ret[2] > 0.0f) { if (dlFree) comb_.process(send_[2][(size_t)i], a, b); else delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
             if (ret[3] > 0.0f) { reverb_.process(send_[3][(size_t)i], a, b); l += a * ret[3]; r += b * ret[3]; }
             if (L) L[i] += l;
             if (R) R[i] += r;
@@ -2175,6 +2249,7 @@ private:
     float padCv_ = 0.0f, padVel_ = 0.0f, pressure_ = 0.0f, randVal_ = 0.0f;
     long long randTick_ = -1; double freeBeats_ = 0.0;
     double renderPpq_ = 0.0, barBeats_ = 4.0; bool renderPlaying_ = false;
+    double segPpq_ = 0.0, segBlk_ = 0.0, cycleEnd_ = -1.0;       // this block's start and length in beats (playing)
     std::mutex patchMu_, msgMu_;
     int armed_ = -1;                                      // the picked jack waiting for its other end (0..127), -1 none
     std::string patchMsg_ = "Tap an OUT or an IN to start a cable.", patchInfo_;
@@ -2193,6 +2268,8 @@ private:
     std::atomic<bool> patchDirty_{ true };
     std::vector<float> send_[4] = { std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk), std::vector<float>(kChunk) };
     sixteen04::Drive drive_; sixteen04::Chorus chorus_; FxDelay delay_; FxReverb reverb_;
+    sixteen04::PingPong comb_; bool combWas_ = false;               // DELAY in FREE mode
+    static float dlFreeMs(float v) { return 0.2f * std::pow(10000.0f, std::clamp(v, 0.0f, 100.0f) / 100.0f); }
     double bpm_ = 120.0;
 };
 

@@ -34,7 +34,7 @@ static void render(int nv, float interval, float spread, double& rl, double& rr,
     for (int b = 0; b < 40; ++b)
     {
         mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = 512; c.sampleRate = 44100.0;
-        p.renderVoice(c);
+        p.renderVoice(c, false);
         if (b < 10) continue;
         for (int i = 0; i < 512; ++i) { sl += buf[0][i] * buf[0][i]; sr += buf[1][i] * buf[1][i]; slr += buf[0][i] * buf[1][i]; }
     }

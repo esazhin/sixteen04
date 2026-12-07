@@ -46,9 +46,13 @@ static void runCase(const char* name, P& p, double bpm, int block, double loopBe
             if (!got) continue;
             last[e] = L.steps;
             CHECK(got == 1, "%s line %d: %u steps in one block at %.3f", name, ex[e].line, got, ppq);
-            // a boundary of this line's grid must lie in (previous block start, this block start]
-            const double k = std::floor(ppq / ex[e].len + 1e-9) * ex[e].len;
-            CHECK(ppq - k < blk + 1e-9, "%s line %d: fired at %.4f, nearest boundary %.4f (late/early)", name, ex[e].line, ppq, k);
+            // 0.3.0: steps are sample-accurate. The boundary played lies inside this block [ppq, ppq + blk), or, at the
+            // block start, up to one block late; a bar line (a loop end) is never played mid-block, only at a block start.
+            const double k = L.lastBound;
+            const double r = std::fabs(k / ex[e].len - std::round(k / ex[e].len));
+            CHECK(r < 1e-6, "%s line %d: played %.5f, not on its grid", name, ex[e].line, k);
+            CHECK(k > ppq - blk - 1e-9 && k < ppq + blk, "%s line %d: block at %.4f played boundary %.4f (late/early)", name, ex[e].line, ppq, k);
+            if (k > ppq + 1e-6) CHECK(std::fmod(k + 1e-7, 4.0) > 2e-7, "%s line %d: bar line %.4f played mid-block", name, ex[e].line, k);
             // order: Restart = position within the loop; Free / no loop = the cycle runs on
             const int idx = (restart && loopBeats > 0) || loopBeats == 0 ? (int)std::lround(k / ex[e].len) : fired[e];   // no loop: step n on boundary n
             const int want = ex[e].cycle[idx % ex[e].cycle.size()];
@@ -169,7 +173,7 @@ int main()
                         last[l] = p->lines_[l].steps;
                         if (firstBlock[l] < 0) firstBlock[l] = b;
                         const double len = p->lineLen(l);
-                        fires[l].push_back({ (long long)std::floor(ppq / len + 1e-9), p->lines_[l].pos });
+                        fires[l].push_back({ std::llround(p->lines_[l].lastBound / len), p->lines_[l].pos });   // the grid point played (0.3.0: may be mid-block)
                     }
             }
             delete p;
@@ -191,6 +195,38 @@ int main()
                     for (auto& [kr, pr] : ref[l])
                         if (kr == k) CHECK(pos == pr, "start %.5f: line %d boundary %lld plays step %d, from the top it is step %d", start, l, k, pos + 1, pr + 1);
             }
+        }
+    }
+    {   // 0.3.0: step lengths down to 1/128, sample-accurate inside the block. Every grid point plays once, in order,
+        // at the right frame (within 1 sample), with no loop; with a 2-bar loop no step plays twice at the loop point.
+        for (double bpm : { 90.0, 140.0, 174.0 }) for (int block : { 64, 256, 441, 512 }) for (int div : { 7, 9, 11 }) for (double loop : { 0.0, 8.0 })
+        {
+            P* p = fresh(); usePages(p, 0); p->set(P::kDiv, (float)div); p->prepare(44100.0, block);
+            std::vector<std::vector<float>> buf(24, std::vector<float>(block)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
+            const double len = kDivBeats[div], spb = 60.0 / bpm * 44100.0;   // samples per beat
+            long long frames = 0; unsigned last = 0; double prevB = -1.0; int played = 0, dup = 0;
+            for (int b = 0; b < 3000; ++b)
+            {
+                const double beats = frames / spb, ppq = loop > 0 ? std::fmod(beats, loop) : beats;
+                mpc::ProcessContext c; c.outputs = o.data(); c.numOutputs = 24; c.numFrames = block; c.sampleRate = 44100.0;
+                c.transport.valid = c.transport.playing = c.transport.ppqValid = c.transport.tempoValid = true; c.transport.bpm = bpm; c.transport.ppqPos = ppq;
+                p->process(c);
+                const unsigned got = p->lines_[0].steps - last; last = p->lines_[0].steps;
+                if (got)
+                {
+                    const double kb = p->lines_[0].lastBound;
+                    if (prevB >= 0.0 && loop == 0.0)
+                        CHECK(std::fabs(kb - prevB - len * got) < 1e-6 || (block / spb > len), "1/128 %g bpm block %d div %d: boundary %.5f after %.5f, %u steps", bpm, block, div, kb, prevB, got);
+                    if (prevB >= 0.0 && std::fabs(kb - prevB) < 1e-9) ++dup;
+                    prevB = kb; played += (int)got;
+                }
+                frames += block;
+            }
+            const double total = frames / spb;
+            if (loop == 0.0 && block / spb <= len)
+                CHECK(std::abs(played - (int)std::floor(total / len)) <= 1, "1/128 %g bpm block %d div %d: %d steps, expected %d", bpm, block, div, played, (int)std::floor(total / len));
+            CHECK(dup == 0, "1/128 %g bpm block %d div %d loop %g: a boundary played twice (%d)", bpm, block, div, loop, dup);
+            delete p;
         }
     }
     std::printf("%d checks, %d failed\n", checks, fails);
