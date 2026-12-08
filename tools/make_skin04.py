@@ -1532,28 +1532,6 @@ def fader_defs(local_defs):
         local_defs.append({"key": f"ledFader{gi}", "value": led_fader_component(gi)})
         if gi != 2: local_defs.append({"key": f"hsliderLed{gi}", "value": hslider_slot(108, 36, "hsl_led_track.png", f"hsl_led_thumb{gi}.png")})
 
-def anchor_qlink_banks(tabs, qmap, names=("SET", "OUT")):
-    """The MPC builds a tab's Q-Link banks from the parameter read-outs (Value labels) it finds inside each Q-Link frame,
-    not from Q-Links.json alone (Eugene 2026-12-08, SET: PLAY had no read-out and was skipped, so a touch on NOTES lit
-    PLAY's frame, DYNAMICS lit NOTES', and knob bank 4 got the two STATUS lines, which sit outside every frame). So each
-    frame gets an invisible read-out per knob of its bank, in knob order, ahead of everything else on the tab. The pages
-    that worked already had four read-outs in every frame."""
-    for tab in tabs:
-        if tab["tabName"] not in names: continue
-        m = next(e for e in qmap["Screen Mode Q-Links"]["map"]
-                 if e["Tab"] == tab["fnKeyIndex"] + 1 and e["SubTab"] == tab["fnKeySubIndex"] + 1)
-        assert m["Bank Direction"] == "RowTopDown"
-        kids, anchors = tab["componentDefinition"]["componentsData"], []
-        for b, rect in enumerate(tab["qlinkBoundsData"]):
-            x, y, _w, _h = [float(v) for v in rect.split()]
-            for c in range(4):                          # bank b = knob row b from the top: Q-Link 13 - 4b + c
-                p = m["Q-Links"][f"Q-Link {13 - 4 * b + c}"]
-                if p < 0: continue
-                anchors.append(entry(f"qlink anchor {b}.{c}", "Label",
-                                     {"version": 1, "textStyle": text_style(8, "00000000"), "type": "Value",
-                                      "handleName": f"WithPrefix[]/Parameter {p}"}, (x + 6 + 8 * c, y + 6, 6, 6)))
-        kids[1:1] = anchors                             # after the background, before every other read-out
-
 def qlinks():
     seqs = []
     for pg in range(PAGES):
@@ -1870,12 +1848,10 @@ def main():
                         "replacementStrings": replacement_strings(),
                         "info": {"version": 1, "type": "CompleteDescription"},
                         "tabs": tabs}}
-    qmap = qlinks()
-    anchor_qlink_banks(tabs, qmap)                    # (before TUI.json is written)
     with open(o("TUI.json"), "w") as f:
         f.write(dump_json(tui) + "\n")
     with open(o("Q-Links.json"), "w") as f:
-        json.dump(qmap, f, indent=1)
+        json.dump(qlinks(), f, indent=1)
     if DESKTOP:
         import shutil
         os.makedirs(DESKTOP_OUT, exist_ok=True)
