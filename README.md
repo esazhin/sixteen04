@@ -44,6 +44,10 @@ Support** on.
   [releases](../../releases), unzip it and copy the `esazhin - VST - Sixteen04` folder into a folder named
   `VST2 Plugins` at the top of an MPC drive. Restart the MPC; Sixteen04 is under **External Plugins**.
 
+**Updating:** after installing a new version, remove Sixteen04 from your tracks and add it again (save the project
+first). The MPC keeps the Q-Link knob layout a plugin had when it was added to a track, so an old instance's knobs can
+point at the wrong controls on the new pages.
+
 Tested on an MPC Live III (MPC OS 3.10.1). Other models with MPC OS 3.10.1+ should work but are untested
 (see `tested.json`).
 
