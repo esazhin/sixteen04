@@ -23183,7 +23183,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23284,7 +23292,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23385,7 +23401,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23486,7 +23510,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23587,7 +23619,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23688,7 +23728,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23789,7 +23837,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23890,7 +23946,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -23991,7 +24055,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24092,7 +24164,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24193,7 +24273,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24294,7 +24382,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24395,7 +24491,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24496,7 +24600,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24597,7 +24709,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24698,7 +24818,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24799,7 +24927,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -24900,7 +25036,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25001,7 +25145,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25102,7 +25254,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25203,7 +25363,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25304,7 +25472,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25405,7 +25581,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25506,7 +25690,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25607,7 +25799,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25708,7 +25908,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25809,7 +26017,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -25910,7 +26126,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26011,7 +26235,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26112,7 +26344,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26213,7 +26453,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26314,7 +26562,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26415,7 +26671,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26516,7 +26780,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26617,7 +26889,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26718,7 +26998,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26819,7 +27107,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -26920,7 +27216,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27021,7 +27325,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27122,7 +27434,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27223,7 +27543,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27324,7 +27652,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27425,7 +27761,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27526,7 +27870,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27627,7 +27979,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27728,7 +28088,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27829,7 +28197,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -27930,7 +28306,15 @@
                     "STAGES  -  S7 STEP",
                     "STAGES  -  S7 TRANSP",
                     "STAGES  -  S8 STEP",
-                    "STAGES  -  S8 TRANSP"
+                    "STAGES  -  S8 TRANSP",
+                    "FILTER MODE  -  MODE 1",
+                    "FILTER MODE  -  MODE 2",
+                    "FILTER MODE  -  MODE 3",
+                    "FILTER MODE  -  MODE 4",
+                    "FILTER MODE  -  MODE 5",
+                    "FILTER MODE  -  MODE 6",
+                    "FILTER MODE  -  MODE 7",
+                    "FILTER MODE  -  MODE 8"
                 ]
             },
             {
@@ -74457,16 +74841,15 @@
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "fx mode INTERNAL",
-                                "type": "Button",
+                                "name": "sends go to art",
+                                "type": "Image",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "fxmode0_on.png",
-                                    "offImage": "fxmode0_off.png",
-                                    "buttonId": 0,
-                                    "numButtonsInGroup": 2,
-                                    "handleName": "Parameter 570",
-                                    "gestureBehaviour": "Instant"
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "hsw_fxmode.png",
+                                    "numFrames": 2,
+                                    "handleName": "Parameter 570"
                                 }
                             },
                             "handle remapping": {
@@ -74475,27 +74858,27 @@
                             },
                             "bounds": {
                                 "version": 1,
-                                "acceptsHWFocus": "Yes",
+                                "acceptsHWFocus": "No",
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "700 52 98 30"
+                                "bounds": "126 50 230 34"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "fx mode OUTPUTS",
-                                "type": "Button",
+                                "name": "sends go to",
+                                "type": "Slider",
                                 "data": {
-                                    "version": 2,
-                                    "onImage": "fxmode1_on.png",
-                                    "offImage": "fxmode1_off.png",
-                                    "buttonId": 1,
-                                    "numButtonsInGroup": 2,
-                                    "handleName": "Parameter 570",
-                                    "gestureBehaviour": "Instant"
+                                    "version": 3,
+                                    "sliderType": "TrackAndThumb",
+                                    "direction": "Horizontal",
+                                    "thumbImage": "sw_thumb_clear_h.png",
+                                    "thumbTrackVisible": false,
+                                    "revealedImage": "",
+                                    "handleName": "Parameter 570"
                                 }
                             },
                             "handle remapping": {
@@ -74508,23 +74891,22 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "804 52 98 30"
+                                "bounds": "126 50 230 34"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "delay SYNC",
-                                "type": "Button",
+                                "name": "delay time art",
+                                "type": "Image",
                                 "data": {
                                     "version": 2,
-                                    "onImage": "dlsync0_on.png",
-                                    "offImage": "dlsync0_off.png",
-                                    "buttonId": 0,
-                                    "numButtonsInGroup": 2,
-                                    "handleName": "Parameter 1361",
-                                    "gestureBehaviour": "Instant"
+                                    "imageType": "FilmStrip",
+                                    "colour": "0",
+                                    "image": "hsw_dlsync.png",
+                                    "numFrames": 2,
+                                    "handleName": "Parameter 1361"
                                 }
                             },
                             "handle remapping": {
@@ -74533,27 +74915,27 @@
                             },
                             "bounds": {
                                 "version": 1,
-                                "acceptsHWFocus": "Yes",
+                                "acceptsHWFocus": "No",
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "930 52 78 30"
+                                "bounds": "602 50 156 34"
                             }
                         },
                         {
                             "version": 2,
                             "componentData": {
                                 "version": 1,
-                                "name": "delay FREE",
-                                "type": "Button",
+                                "name": "delay time",
+                                "type": "Slider",
                                 "data": {
-                                    "version": 2,
-                                    "onImage": "dlsync1_on.png",
-                                    "offImage": "dlsync1_off.png",
-                                    "buttonId": 1,
-                                    "numButtonsInGroup": 2,
-                                    "handleName": "Parameter 1361",
-                                    "gestureBehaviour": "Instant"
+                                    "version": 3,
+                                    "sliderType": "TrackAndThumb",
+                                    "direction": "Horizontal",
+                                    "thumbImage": "sw_thumb_clear_h.png",
+                                    "thumbTrackVisible": false,
+                                    "revealedImage": "",
+                                    "handleName": "Parameter 1361"
                                 }
                             },
                             "handle remapping": {
@@ -74566,7 +74948,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "1014 52 78 30"
+                                "bounds": "602 50 156 34"
                             }
                         },
                         {
@@ -91619,10 +92001,10 @@
                     ]
                 },
                 "qlinkBoundsData": [
-                    "28 94 254 328",
-                    "342 94 282 296",
-                    "640 94 262 328",
-                    "954 108 290 314"
+                    "28 60 286 368",
+                    "334 60 286 368",
+                    "640 60 286 368",
+                    "946 60 306 368"
                 ]
             },
             {

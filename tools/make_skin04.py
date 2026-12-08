@@ -85,7 +85,8 @@ def in_role_name(d):
     return "S%d" % ((d - 80) // 2 + 1) + [" STEP", " TRANSP"][(d - 80) % 2]
 def role_list(out):
     """The full-screen list: every role with its group, in group order."""
-    groups, n = (OUT_GROUPS, 80) if out else (IN_GROUPS, 96)
+    groups = OUT_GROUPS if out else IN_GROUPS
+    n = max(first + cnt for _nm, first, cnt in groups)        # = kOutRoles / kInRoles (104 since MODE 1-8)
     names = []
     for i in range(n):
         g = [nm for nm, first, cnt in groups if first <= i < first + cnt][0]
@@ -647,6 +648,26 @@ def make_nht_switch(path):
         strip.paste(fr, (0, f * SWC_H))
     strip.save(path)
 
+HSW_H, HSW_TRACK = 34, 50            # the 2-way switch on its side: names left and right, the track in the middle
+def make_hswitch(path, labels, colours, w):
+    """FX (Eugene 2026-12-08: "a standard LED switch, put horizontally"): value 0 = left, 1 = right; the lit side's
+    name is white and the cap takes that side's colour. The track sits in the middle, so a tap on either half (name
+    included) picks that side."""
+    strip = Image.new("RGBA", (w, HSW_H * 2), (0, 0, 0, 0))
+    t0, t1, f = w // 2 - HSW_TRACK // 2, w // 2 + HSW_TRACK // 2, font(14)
+    for v in range(2):
+        fr = Image.new("RGBA", (w, HSW_H), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
+        d.rounded_rectangle([t0, 9, t1, 25], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
+        for k in range(2):
+            tw = d.textlength(labels[k], font=f)
+            d.text((t0 - 10 - tw if k == 0 else t1 + 10, 8), labels[k], font=f, fill=(WHITE if k == v else DIM) + (255,))
+        x, col = (t0 + 10 if v == 0 else t1 - 10), colours[v]
+        knob = Image.new("RGBA", (w, HSW_H), (0, 0, 0, 0)); kd = ImageDraw.Draw(knob)
+        kd.rounded_rectangle([x - 9, 10, x + 9, 24], 2, fill=col + (255,), outline=(255, 255, 255, 200))
+        kd.rounded_rectangle([x - 4, 14, x + 4, 20], 1, fill=(255, 255, 240, 255))
+        strip.paste(Image.alpha_composite(fr, glow(knob, col, 4)), (0, v * HSW_H))
+    strip.save(path)
+
 def tap_switch_h(name, p, rect):
     """the horizontal twin of tap_switch: an invisible slider, a tap jumps to the position touched, a drag slides"""
     return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Horizontal", "thumbImage": "sw_thumb_clear_h.png",
@@ -817,19 +838,19 @@ def set_tab(local_defs):
     for k in range(2):
         kids.append(entry(f"status {k}", "Label", {"version": 1, "textStyle": text_style(16, "ffff6a4a", "SemiBold", "left verticallyCentred"),
                                                    "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_DIAG + k}"}, (652, 476 + 54 * k, 580, 40)))
-    def rect_of(p):                                   # a control and its read-out
-        for kind, q, _nm, sec, dx, row, _img in SET_ITEMS:
+    def rect_of(p):                                   # a control, its name and its read-out (Eugene 2026-12-08: the
+        for kind, q, _nm, sec, dx, row, _img in SET_ITEMS:   # frame round the controls alone ran along the fader names)
             if q != p: continue
             x, y = set_item_xy(sec, dx, row)
-            if kind == "fader": return [(x - VF_W / 2, y, VF_W, SETF_H), (x - 40, y + SETF_H + 4, 80, 20)]
-            if kind == "switch": return [(x, y, SWK_W, SWK_H)]
-            return [(x, y, *SET_WIN)]
+            if kind == "fader": return [(x - VF_W / 2, y, VF_W, SETF_H), (x - 40, y + SETF_H + 4, 80, 20), (x - 40, y - 27, 80, 14)]
+            if kind == "switch": return [(x, y, SWK_W, SWK_H), (x, y - 20, SWK_W, 14)]
+            return [(x, y, *SET_WIN), (x, y - 20, SET_WIN[0], 14)]
     qlb = []
-    for row in SET_QL:                                # 10 px round the controls of each knob row (one section)
-        rs = [r for p in row if p is not None for r in rect_of(p)]
-        x0, y0 = min(r[0] for r in rs) - 10, min(r[1] for r in rs) - 10
-        x1, y1 = max(r[0] + r[2] for r in rs) + 10, max(r[1] + r[3] for r in rs) + 10
-        qlb.append(f"{round(x0)} {round(y0)} {round(x1 - x0)} {round(y1 - y0)}")
+    for r, row in enumerate(SET_QL):                  # each knob row = one section: its frame traces the section's box
+        _nm, _col, x0, x1 = SET_SECT[r]               # (inside the border, round titles and names; Eugene 2026-12-08)
+        rs = [q for p in row if p is not None for q in rect_of(p)]
+        assert all(x0 < q[0] and q[0] + q[2] < x1 and SET_Y0 < q[1] and q[1] + q[3] < SET_Y1 for q in rs), r
+        qlb.append(f"{x0 + 4} {SET_Y0 + 4} {x1 - x0 - 8} {SET_Y1 - SET_Y0 - 8}")
     return {"version": 1, "tabName": "SET", "fnKeyIndex": 3, "fnKeySubIndex": 0,
             "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
 
@@ -1000,6 +1021,8 @@ FX_GROUPS = [("DRIVE", (255, 176, 32), [(P_DRV_AMT, "DRIVE"), (P_DRV_TONE, "TONE
              ("REVERB", (90, 160, 255), [(P_RV_SIZE, "SIZE"), (P_RV_DAMP, "DAMP"), (P_RV_PRE, "PRE-DLY"), (P_RV_RET, "RETURN")])]
 FX_LAYOUT = page_layout(FX_GROUPS, 52, 58, 18)
 
+FX_HSW_Y = 50                              # the row above the sections: (x, width) of each switch; SENDS GO TO starts
+FX_HSW = [(126, 230), (602, 156)]          # at the DRIVE box, DELAY TIME ends at the DELAY box's right edge (757)
 def fx_tab():
     """SEND 1-4 of every bus -> DRIVE / CHORUS / DELAY / REVERB here (INTERNAL), or out on pairs 9-12 (OUTPUTS)."""
     kids = [entry("background", "Image", image("bg_fx.png"), (0, 0, 1280, 628))]
@@ -1011,16 +1034,9 @@ def fx_tab():
                               remap=[{"key": "Data", "value": f"Parameter {q}"}], hide=cond))
             kids.append(entry(f"value {q}", "Label", {"version": 1, "textStyle": text_style(13, "ffcfcac0", "Regular"), "type": "Value",
                                                       "handleName": f"WithPrefix[]/Parameter {q}"}, (x - 29, VALUE_Y, 58, 20), hide=cond))
-    for k, lab in enumerate(("INTERNAL", "OUTPUTS")):
-        kids.append(entry(f"fx mode {lab}", "Button",
-                          {"version": 2, "onImage": f"fxmode{k}_on.png", "offImage": f"fxmode{k}_off.png", "buttonId": k,
-                           "numButtonsInGroup": 2, "handleName": f"Parameter {P_FXMODE}", "gestureBehaviour": "Instant"},
-                          (700 + k * 104, 52, 98, 30), focus="Yes"))
-    for k, lab in enumerate(("SYNC", "FREE")):
-        kids.append(entry(f"delay {lab}", "Button",
-                          {"version": 2, "onImage": f"dlsync{k}_on.png", "offImage": f"dlsync{k}_off.png", "buttonId": k,
-                           "numButtonsInGroup": 2, "handleName": f"Parameter {P_DLSYNC}", "gestureBehaviour": "Instant"},
-                          (930 + k * 84, 52, 78, 30), focus="Yes"))
+    for nm, p, img, (x, w) in (("sends go to", P_FXMODE, "hsw_fxmode.png", FX_HSW[0]), ("delay time", P_DLSYNC, "hsw_dlsync.png", FX_HSW[1])):
+        kids.append(entry(f"{nm} art", "Image", image(img, 2, f"Parameter {p}"), (x, FX_HSW_Y, w, HSW_H)))
+        kids.append(tap_switch_h(nm, p, (x, FX_HSW_Y, w, HSW_H)))
     for k in range(2):
         kids.append(entry(f"fx hint {k}", "Image", image(f"fxhint{k}.png"), (24, 578, 990, 44), hide=when(P_FXMODE, k, 2)))
     return {"version": 1, "tabName": "FX", "fnKeyIndex": 2, "fnKeySubIndex": 0,
@@ -1518,11 +1534,12 @@ def main():
             d_.text((PX, 568 + 13 * j), t, font=font(10, bold=False), fill=GREY)
         img_.save(o("bg_voice.png"))
     make_fader_background(o("bg_fx.png"), "FX  -  SEND EFFECTS (all buses)", FX_LAYOUT, "")
-    ImageDraw.Draw(img_ := Image.open(o("bg_fx.png"))).text((612, 61), "SENDS GO TO", font=font(10), fill=ORANGE); img_.save(o("bg_fx.png"))
-    for k, lab in enumerate(("INTERNAL", "OUTPUTS")):
-        make_button(o(f"fxmode{k}_on.png"), 98, 30, lab, True, colour=BLUE if k else None); make_button(o(f"fxmode{k}_off.png"), 98, 30, lab, False)
-    for k, lab in enumerate(("DLY SYNC", "DLY FREE")):
-        make_button(o(f"dlsync{k}_on.png"), 78, 30, lab, True, colour=(86, 240, 106) if k else None); make_button(o(f"dlsync{k}_off.png"), 78, 30, lab, False)
+    d_ = ImageDraw.Draw(img_ := Image.open(o("bg_fx.png")))
+    for (x, _w), t in zip(FX_HSW, ("SENDS GO TO", "DELAY TIME")):    # each switch's name, right-aligned before it
+        d_.text((x - 8 - d_.textlength(t, font=font(13)), FX_HSW_Y + 9), t, font=font(13), fill=ORANGE)
+    img_.save(o("bg_fx.png"))
+    make_hswitch(o("hsw_fxmode.png"), ("INTERNAL", "OUTPUTS"), (LED_AMBER, LED_BLUE), FX_HSW[0][1])
+    make_hswitch(o("hsw_dlsync.png"), ("SYNC", "FREE"), (LED_AMBER, LED_GREEN), FX_HSW[1][1])
     for k, lines in enumerate((
             ["INTERNAL: each bus's SEND 1-4 (its VOICE page) feed DRIVE / CHORUS / DELAY / REVERB here; RETURN sets how much",
              "of each comes back into the main output. The MPC's insert effects on this track process the whole mix after that."],

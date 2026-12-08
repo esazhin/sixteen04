@@ -2047,7 +2047,7 @@ private:
         }
         else if (index == kPatchSel) syncProxies();           // restored by a preset / saved state
         else if (index == kShowSwitches)
-        { armed_ = -1; say(v ? "SWITCHES: tap a column, tap again for  N  /  H  /  T.   Turn SHOW SWITCHES off to patch." : "Tap an OUT or an IN to start a cable."); }
+        { armed_ = -1; say(v ? "SWITCHES: tap a column, tap again for  N  /  H  /  T.   Turn SHOW SWITCHES off to patch." : "Tap an OUT or an IN to patch."); }
         else if (index == kSelType || index == kSelItem)
         {
             const int j = getInt(kPatchSel); const bool o = j < kJacks;
@@ -2399,7 +2399,7 @@ private:
     double segPpq_ = 0.0, segBlk_ = 0.0, cycleEnd_ = -1.0;       // this block's start and length in beats (playing)
     std::mutex patchMu_, msgMu_;
     int armed_ = -1;                                      // the picked jack waiting for its other end (0..127), -1 none
-    std::string patchMsg_ = "Tap an OUT or an IN to start a cable.", patchInfo_;
+    std::string patchMsg_ = "Tap an OUT or an IN to patch.", patchInfo_;
     unsigned msgSeq_ = 1;
     float seenDepth_ = -999.0f; int seenMode_ = -1, seenCol_ = -1;
     float lastProxy_[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
