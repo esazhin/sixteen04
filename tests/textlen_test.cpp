@@ -32,6 +32,7 @@ int main()
     for (int j = 0; j < 2 * kJacks; ++j)                    // tap every jack, then every pair, through the real code
     {
         p.set(P::kJackTap, (float)(j + 1)); chk(p.patchMsg_, "tap");
+        p.set(P::kRolePick, (float)(j + 1)); chk(p.patchMsg_, "role picker");
         p.set(P::kPatchSel, (float)j); chk(p.infoText(), "info");
     }
     for (int o = 0; o < kJacks; ++o) for (int i = 0; i < kJacks; ++i) { p.connect(o, i); chk(p.patchMsg_, "connect"); }

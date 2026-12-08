@@ -341,7 +341,11 @@ public:
         // pages"; skins cannot switch tabs): EDIT BUS picks the bus, and the page's controls are these stand-ins, which
         // always mirror that bus's own parameters (written through to it, refreshed from it). Order: busParam().
         kVProxy0,
-        kNumParams = kVProxy0 + kNProxy
+        // PATCH role picker (2026-12-08: the MPC's MenuOverlay lists no names for any plugin, the SDK's own example
+        // included, so the skin draws its own list over the bay): a tap on a jack's name, the picker (0 shut / 1 OUT /
+        // 2 IN), the group it shows, a tap on one of its items, and which item is the jack's role (0 none, 1..16)
+        kRolePick = kVProxy0 + kNProxy, kPickOpen, kPickGroup, kPickItem, kPickMark,
+        kNumParams
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -534,6 +538,14 @@ public:
             addParam(mpc::choiceParam("editbus", "Voice Edit Bus", bn, 0));
             for (int i = 0; i < kNProxy; ++i)
             { mpc::Param q = param(busParam(0, i)); q.id = "ed_" + q.id; q.name = "Edit " + q.name; addParam(q); }
+        }
+        {
+            auto quiet = [this](mpc::Param q) { q.automatable = false; addParam(q); };
+            quiet(mpc::intParam("rolepick", "Role Tap", 0, 2 * kJacks, 0));
+            quiet(mpc::intParam("pickopen", "Role Picker", 0, 2, 0));
+            quiet(mpc::intParam("pickgroup", "Role Group", 0, kInGroupCount - 1, 0));
+            quiet(mpc::intParam("pickitem", "Role Pick", 0, 16, 0));
+            quiet(mpc::intParam("pickmark", "Role Mark", 0, 16, 0));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
@@ -975,7 +987,8 @@ public:
         if (index == kEditBus) { syncVoiceProxies(); touched_.fetch_or(1u << editBus()); return; }
         if (index >= kVProxy0 && index < kVProxy0 + kNProxy)          // a VOICE control: through to the bus it shows
         { const int b = editBus(); psetq(busParam(b, index - kVProxy0), plain); touched_.fetch_or(1u << b); return; }
-        if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches) { patchControl(index, plain); return; }
+        if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches
+            || (index >= kRolePick && index <= kPickItem)) { patchControl(index, plain); return; }
         // A cable / colour / switch / depth / role written by the host (a saved state, automation): the side panel's
         // proxies follow at once, not at the worker's next pass - a state saved in between kept stale TYPE / ITEM
         // proxies, and loading it wrote them back over the selected jack's role (host_sim round trip, 2026-12-07).
@@ -2002,6 +2015,27 @@ private:
         const int j = getInt(kPatchSel); const bool o = j < kJacks;
         const int role = o ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks), t = roleGroup(o, role);
         psetq(kSelType, (float)t); psetq(kSelItem, (float)(role - (o ? kOutGroups : kInGroups)[t].first)); seenRole_ = role;
+        markPick();
+    }
+    // the picker's lit item: the jack's role, when the picker shows that role's group
+    void markPick()
+    {
+        const int j = getInt(kPatchSel); const bool o = j < kJacks;
+        const int role = o ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks), t = roleGroup(o, role);
+        psetq(kPickMark, getInt(kPickGroup) == t ? (float)(role - (o ? kOutGroups : kInGroups)[t].first + 1) : 0.0f);
+    }
+    // a role from the TYPE / ITEM boxes or the picker: group t, item (clamped to the group)
+    void setRole(int t, int item)
+    {
+        const int j = getInt(kPatchSel); const bool o = j < kJacks;
+        const int rp = o ? kOutRole0 + j : kInRole0 + j - kJacks;
+        const RoleGroup* g = o ? kOutGroups : kInGroups; const int ng = o ? kOutGroupCount : kInGroupCount;
+        t = std::clamp(t, 0, ng - 1); item = std::clamp(item, 0, g[t].count - 1);
+        psetq(rp, (float)(g[t].first + item));
+        psetq(kSelType, (float)t); psetq(kSelItem, (float)item);
+        seenRole_ = g[t].first + item;
+        markPick();
+        say((o ? "OUT " : "IN ") + std::to_string(j % kJacks + 1) + " is now " + colName(o, j % kJacks));
     }
     void connect(int out, int in)
     {
@@ -2021,7 +2055,35 @@ private:
     {
         std::lock_guard<std::mutex> lk(patchMu_);
         const int v = (int)std::lround(plain);
-        if (index == kJackTap)
+        if (index == kJackTap || index == kShowSwitches) psetq(kPickOpen, 0.0f);   // the bay again: the picker shuts
+        if (index == kRolePick)                               // a jack's name: its picker opens on its role's group
+        {
+            if (v < 1 || v > 2 * kJacks) return;
+            const int j = v - 1; const bool o = j < kJacks;
+            psetq(kRolePick, 0.0f); tapSeq_.fetch_add(1);
+            armed_ = -1; psetq(kPatchSel, (float)j); syncProxies();
+            psetq(kPickGroup, get(kSelType)); markPick();
+            psetq(kPickOpen, o ? 1.0f : 2.0f);
+            say(colName(o, j % kJacks) + ": pick a new role");
+        }
+        else if (index == kPickOpen) { if (!v) say("Tap an OUT or an IN to patch."); }
+        else if (index == kPickGroup)
+        {
+            const int ng = getInt(kPatchSel) < kJacks ? kOutGroupCount : kInGroupCount;
+            if (v >= ng) psetq(kPickGroup, (float)(ng - 1));
+            markPick();
+        }
+        else if (index == kPickItem)                          // an item: the jack takes it, the picker shuts
+        {
+            if (v < 1) return;
+            psetq(kPickItem, 0.0f); tapSeq_.fetch_add(1);
+            const bool o = getInt(kPatchSel) < kJacks;
+            const int t = getInt(kPickGroup);
+            if (t >= (o ? kOutGroupCount : kInGroupCount) || v > (o ? kOutGroups : kInGroups)[t].count) return;   // an empty square
+            setRole(t, v - 1);
+            psetq(kPickOpen, 0.0f);
+        }
+        else if (index == kJackTap)
         {
             if (v < 1 || v > 2 * kJacks) return;
             const int j = v - 1; const bool isOut = j < kJacks;
@@ -2052,15 +2114,9 @@ private:
         else if (index == kSelType || index == kSelItem)
         {
             const int j = getInt(kPatchSel); const bool o = j < kJacks;
-            const int rp = o ? kOutRole0 + j : kInRole0 + j - kJacks;
-            const RoleGroup* g = o ? kOutGroups : kInGroups; const int ng = o ? kOutGroupCount : kInGroupCount;
-            int t = index == kSelType ? std::min(v, ng - 1) : roleGroup(o, getInt(rp));
-            int item = index == kSelItem ? std::min(v, g[t].count - 1) : std::min(getInt(kSelItem), g[t].count - 1);
-            if (index == kSelType && t != roleGroup(o, getInt(rp))) item = 0;   // a new group starts at its first item
-            psetq(rp, (float)(g[t].first + item));
-            psetq(kSelType, (float)t); psetq(kSelItem, (float)item);
-            seenRole_ = g[t].first + item;
-            say((o ? "OUT " : "IN ") + std::to_string(j % kJacks + 1) + " is now " + colName(o, j % kJacks));
+            const int role = o ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks), cur = roleGroup(o, role);
+            if (index == kSelType) setRole(v, v == cur ? role - (o ? kOutGroups : kInGroups)[cur].first : 0);   // a new group starts at its first item
+            else setRole(cur, v);
         }
         else if (index == kSelDepth) { psetq(kDepth0 + selIn(), plain); seenDepth_ = plain; }
         else if (index == kSelMode) { psetq(kColMode0 + getInt(kPatchSel) % kJacks, (float)v); seenMode_ = v; }
@@ -2131,15 +2187,16 @@ private:
         }
         for (int i = 0; i < kNProxy; ++i)                              // VOICE stand-ins: the host hears what they now show
         { const float v = get(kVProxy0 + i); if (v != lastVProxy_[i]) { lastVProxy_[i] = v; notifyHostParameterChanged(kVProxy0 + i); } }
-        static const int proxies[8] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem };
+        static const int proxies[kNSideProxies] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem,
+                                                    kRolePick, kPickOpen, kPickGroup, kPickItem, kPickMark };
         // A tap is reset to 0 at once (quietly); the host must hear the 0 too, or it still holds the tapped value and
         // ignores the next tap on the same jack / UNPATCH (Eugene 2026-12-07: could not re-patch LFO 1 after unpatching it).
         const unsigned taps = tapSeq_.load();
         const bool tapped = taps != lastTapSeq_; lastTapSeq_ = taps;
-        for (int q = 0; q < 8; ++q)
+        for (int q = 0; q < kNSideProxies; ++q)
         {
             const float v = get(proxies[q]);
-            const bool momentary = proxies[q] == kJackTap || proxies[q] == kUnpatch;
+            const bool momentary = proxies[q] == kJackTap || proxies[q] == kUnpatch || proxies[q] == kRolePick || proxies[q] == kPickItem;
             if (v != lastProxy_[q] || (momentary && tapped)) { lastProxy_[q] = v; notifyHostParameterChanged(proxies[q]); }
         }
         unsigned seq; { std::lock_guard<std::mutex> m(msgMu_); seq = msgSeq_; }
@@ -2408,7 +2465,8 @@ private:
     std::string patchMsg_ = "Tap an OUT or an IN to patch.", patchInfo_;
     unsigned msgSeq_ = 1;
     float seenDepth_ = -999.0f; int seenMode_ = -1, seenCol_ = -1;
-    float lastProxy_[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    static constexpr int kNSideProxies = 13;
+    float lastProxy_[kNSideProxies] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
     std::atomic<unsigned> tapSeq_{ 0 }; unsigned lastTapSeq_ = 0;
     // NOTE ENTRY / stage COPY-PASTE (2026-12-07): the host thread records the request, the worker does the edits and
     // tells the host (never host calls from setParameter or the audio thread).

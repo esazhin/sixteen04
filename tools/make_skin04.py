@@ -20,6 +20,9 @@ DESKTOP = "--desktop" in sys.argv
 DESKTOP_OUT = os.path.join(HERE, "..", "desktop", "skin_desktop")
 DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip.png",
                  "bg_patch.png", "backpanel.png", "jack.png", "bg_voice.png"]
+DESKTOP_FILES += ([f"pick_bg_{s}.png" for s in ("out", "in")] + [f"pick_mark_{s}.png" for s in ("out", "in")] + ["pick_close.png"]   # the role picker
+                  + [f"pick_{s}_i{k}.png" for s in ("out", "in") for k in range(16)]
+                  + [f"pick_{s}_g{t}_{v}.png" for s, n in (("out", 8), ("in", 12)) for t in range(n) for v in ("on", "off")])
 P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
 FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
 FMODEL_SHORT = ["CLEAN", "OB-X 12", "OB-X 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]   # the half-width box (the list: FMODELS)
@@ -70,8 +73,13 @@ def bus_block(b):  # the bus params the VOICE page shows, in the engine's stand-
     return ([P_BUSV0 + b * KVP + k for k in range(KVP)] + [P_FENV0 + b * 4 + k for k in range(4)] + [P_STACK0 + b * KSP + k for k in range(KSP)]
             + [P_LFO0 + b * 4 + k for k in range(4)] + [P_SPREAD + b, P_SHAPE0 + b, P_ANALOG0 + b, P_FMODEL0 + b])
 NUM_PARAMS = 1252
-# A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
-# In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
+# PATCH role picker (src: kRolePick..kPickMark, after the VOICE stand-ins): name tap 1..96, open 0/1 OUT/2 IN, group shown,
+# item tap 1..16, the jack's own item in that group (0 = another group)
+P_ROLEPICK = P_VPROXY0 + len(bus_block(0))
+P_PICKOPEN, P_PICKGROUP, P_PICKITEM, P_PICKMARK = P_ROLEPICK + 1, P_ROLEPICK + 2, P_ROLEPICK + 3, P_ROLEPICK + 4
+# A tap on a jack's name opens the role picker over the bay: groups on the left, the group's roles on the right
+# (Eugene 2026-12-07: a list, not the knob pop-up; 2026-12-08: the MPC's MenuOverlay lists no names for any plugin -
+# the SDK's own Simple Synth too - so the skin draws the list itself).
 OUT_GROUPS = [("ENVELOPE", 0, 16), ("LFO", 16, 8), ("PADS", 24, 3), ("CLOCK", 27, 5), ("PAGES", 32, 16), ("STAGES", 48, 16),
               ("BUS GATE", 64, 8), ("BUS NOTE", 72, 8)]
 def out_role_name(s): return jack_name(True, s) if s < 64 else ("GATE " if s < 72 else "NOTE ") + str(s % 8 + 1)
@@ -114,16 +122,15 @@ PATCH_LIVE_ROWS = 4
 #   panel "side": controls in a column right of the bay (desktop);  "top": one strip above a full-width bay (MPC)
 #   name_fs: the MPC font height (ascent + descent: 22 = capitals about 12 px); src_inline: an IN's source ('<LFO 2')
 #   right of its jack instead of on a line of its own
-#   role_tap: the gesture on a jack's name that opens role_popup (the MPC's menu overlay opens empty for plugins)
+#   pick_fs / pick_gfs: the role picker's item / group text
 PATCH_LAYOUTS = {
     "desktop": dict(panel="side", x0=140, pitch=74, row_y0=86, row_h=133, jack=36, name_fs=13, src_fs=12, src_inline=False,
-                    legend=110, right=1010, role_tap="Mouse Down", role_popup="menu overlay"),
+                    legend=110, right=1010, pick_fs=16, pick_gfs=14),
     "mpc":     dict(panel="top", x0=136, pitch=97, row_y0=100, row_h=128, jack=28, name_fs=22, src_fs=15, src_inline=True,
-                    legend=60, right=1256, role_tap="Mouse Down", role_popup="menu overlay"),
+                    legend=60, right=1256, pick_fs=24, pick_gfs=21),
 }
 PL = PATCH_LAYOUTS["desktop" if DESKTOP else "mpc"]
 PJ_X0, PJ_PITCH, PROW_Y0, PROW_H, JACK, NAME_FS = PL["x0"], PL["pitch"], PL["row_y0"], PL["row_h"], PL["jack"], PL["name_fs"]
-ROLE_POPUP = PL["role_popup"]
 PN_H = NAME_FS + 4                     # a name line
 PB_H = JACK + 4                        # an OUT / IN band
 PR_OUT, PR_IN = PN_H + 2, PN_H + 4 + PB_H        # band tops, from the row's top
@@ -945,45 +952,6 @@ def make_out_images(o):
     led_window_strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15, LED_GREEN)
     led_window_strip(o("pbase_led.png"), [note_name(n) for n in range(12, 85)], 2 * OUT_PW + 4, 36, 18, LED_BLUE)
 
-# ---- MENU TEST (temporary, 2026-12-08): which wiring makes the MPC's MenuOverlay list its items? OUT pressed twice.
-# A = our PATCH role tap (one tap -> menu); B = the SDK generator's own menu control (generic slider + focus; tap =
-# select, double tap -> menu); C = B opened by one tap. Each on IN ROLE 1 (int, not automatable, 104 names) and on
-# VOICE EDIT BUS (choice, automatable, 8 names).
-MT_COLS = [(160, "IN ROLE 1", None), (720, "EDIT BUS", None)]
-MT_ROWS = [(90, "A  one tap (PATCH today)"), (250, "B  SDK control: double tap"), (410, "C  SDK control: one tap")]
-def make_menutest_images(o):
-    im = Image.new("RGB", (1280, 628), PANEL); d = ImageDraw.Draw(im)
-    d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
-    d.text((24, 16), "MENU TEST  -  tap each box; tell Claude which ones list their items", font=font(18), fill=WHITE)
-    for x, t, _p in MT_COLS: d.text((x, 58), t, font=font(16), fill=ORANGE)
-    for y, t in MT_ROWS:
-        d.text((24, y + 40), t.split("  ")[0], font=font(28), fill=ORANGE)
-        d.text((24, y + 80), t.split("  ", 1)[1], font=font(11), fill=GREY)
-    for x, _t, _p in MT_COLS:
-        y = MT_ROWS[0][0]; d.rounded_rectangle([x, y + 20, x + 278, y + 87], 6, outline=WHITE, width=2)
-        text_c(d, (x + 139, y + 42), "TAP HERE", font(18), WHITE)
-    im.save(o("bg_menutest.png"))
-
-def menutest_tab(local_defs):
-    foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffb020",
-                                   "backgroundInset": 4.0, "outlineThickness": 1.0}, (0, 0, 278, 107))
-    foc["bounds"]["whenVisible"] = "WhenFocussed"
-    bar = entry("slider", "Slider", {"version": 1, "handleName": "Data"}, (15, 15, 248, 77))
-    sdk_acts = [action("Mouse Down", "Q-Link", "Data"), action("Double Click", "Show Overlay", "Data", "menu overlay"),
-                action("Enter Pressed", "Show Overlay", "Data", "menu overlay")]
-    one_acts = [action("Mouse Down", "Show Overlay", "Data", "menu overlay"), action("Enter Pressed", "Show Overlay", "Data", "menu overlay")]
-    local_defs.append({"key": "mtSdk", "value": component([foc, bar], sdk_acts)})
-    local_defs.append({"key": "mtOne", "value": component([foc, bar], one_acts)})
-    kids = [entry("background", "Image", image("bg_menutest.png"), (0, 0, 1280, 628))]
-    for x, t, _p in MT_COLS:
-        p = P_INROLE0 if t == "IN ROLE 1" else P_EDITBUS
-        remap = [{"key": "Data", "value": f"Parameter {p}"}]
-        kids.append(entry(f"mt A {t}", "roleTap", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[0][0] + 20, 278, 67), focus="Yes", remap=remap))
-        kids.append(entry(f"mt B {t}", "mtSdk", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[1][0], 278, 107), focus="Yes", remap=remap))
-        kids.append(entry(f"mt C {t}", "mtOne", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[2][0], 278, 107), focus="Yes", remap=remap))
-    return {"version": 1, "tabName": "MENU TEST", "fnKeyIndex": 4, "fnKeySubIndex": 1,
-            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": []}
-
 def out_tab(local_defs):
     local_defs.append({"key": "hsliderLed2", "value": hslider_slot(108, 36, "hsl_led_track.png", "hsl_led_thumb2.png")})   # (0, 1, 3: fader_defs)
     local_defs.append({"key": "vbPBaseLed", "value": value_box("pbase_led.png", 73, 2 * OUT_PW + 4, 36)})
@@ -1237,8 +1205,10 @@ def patch_tab():
                 names.append(entry(f"name {'out' if out else 'in'} {k}", "Label",
                                    {"version": 1, "textStyle": text_style(NAME_FS, "ffffc878" if out else "ff96c8ff", "SemiBold"), "type": "Value",
                                     "handleName": f"WithPrefix[]/Parameter {P_}"}, (x - nw / 2, ny, nw, PN_H)))
-                taps.append(entry(f"rolepick {'out' if out else 'in'} {k}", "roleTap", {"version": 1, "handleName": "Data"}, (x - tw / 2, ny, tw, PN_H),
-                                  remap=[{"key": "Data", "value": f"Parameter {P_}"}]))
+                taps.append(entry(f"rolepick {'out' if out else 'in'} {k}", "Button",
+                                  {"version": 2, "onImage": "tap_clear.png", "offImage": "tap_clear.png", "buttonId": (0 if out else JACKS) + k + 1,
+                                   "numButtonsInGroup": 2 * JACKS + 1, "handleName": f"Parameter {P_ROLEPICK}", "gestureBehaviour": "Instant"},
+                                  (x - tw / 2, ny, tw, PN_H), focus="Yes", hide=when(P_PICKOPEN, 0, 3)))
             if PL["src_inline"]:
                 sr, sj = (x + JACK / 2 + 1, y + PR_IN, nw / 2 - JACK / 2 - 1, PB_H), "left verticallyCentred"
             else:
@@ -1251,10 +1221,11 @@ def patch_tab():
                 taps.append(entry(f"tap {'out' if out else 'in'} {k}", "Button",
                                   {"version": 2, "onImage": "tap_clear.png", "offImage": "tap_clear.png", "buttonId": j + 1,
                                    "numButtonsInGroup": 2 * JACKS + 1, "handleName": f"Parameter {P_JACKTAP}", "gestureBehaviour": "Instant"},
-                                  (x - tw / 2, yy, tw, PB_H), focus="Yes"))
+                                  (x - tw / 2, yy, tw, PB_H), focus="Yes", hide=when(P_PICKOPEN, 0, 3)))
     # back of the bay: an opaque panel over the jacks (a bound film strip: frame 1 while SHOW SWITCHES is on)
     kids.append(entry("back panel", "Image", image("backpanel.png", 2, f"Parameter {P_SHOWSW}"), (BAY_L, PROW_Y0 - 2, BAY_R - BAY_L, 4 * PROW_H)))
     kids += names + taps
+    kids += picker()
     kids += patch_controls_top() if top else patch_controls_side()
     # no Q-Links on PATCH (Eugene 2026-12-06): no knob rectangles, no Q-Link map for this tab
     return {"version": 1, "tabName": "PATCH", "fnKeyIndex": 2, "fnKeySubIndex": 1,
@@ -1321,15 +1292,82 @@ def patch_controls_top():
     return kids
 
 PANEL_X = 1036
+
+# ---- the role picker: over the bay while P_PICKOPEN is 1 (OUT roles) or 2 (IN roles) ----
+PK_X, PK_Y, PK_W, PK_H = BAY_L, PROW_Y0 - 4, BAY_R - BAY_L, 4 * PROW_H + 4
+PK_HEAD, PK_GAP = 50, 8
+PK_GW = round(PK_W * 0.34)                                   # the groups' area: 2 columns x 6
+PK_GBW, PK_GBH = (PK_GW - 16 - PK_GAP) // 2, (PK_H - PK_HEAD - 10 - 5 * PK_GAP) // 6
+PK_IX = PK_X + PK_GW + 12                                    # the items' area: 4 x 4
+PK_IBW, PK_IBH = (PK_X + PK_W - 12 - PK_IX - 3 * PK_GAP) // 4, (PK_H - PK_HEAD - 10 - 3 * PK_GAP) // 4
+PK_CLOSE = (PK_X + PK_W - 172, PK_Y + 8, 160, 36)
+def pk_group_rect(t): return (PK_X + 8 + (t % 2) * (PK_GBW + PK_GAP), PK_Y + PK_HEAD + (t // 2) * (PK_GBH + PK_GAP), PK_GBW, PK_GBH)
+def pk_item_rect(k): return (PK_IX + (k % 4) * (PK_IBW + PK_GAP), PK_Y + PK_HEAD + (k // 4) * (PK_IBH + PK_GAP), PK_IBW, PK_IBH)
+def pk_groups(out): return OUT_GROUPS if out else IN_GROUPS
+def pk_name(out, i): return out_role_name(i) if out else in_role_name(i)
+NGROUPS = len(IN_GROUPS)                                     # P_PICKGROUP's steps (src: kInGroupCount)
+
+def make_picker_images(o):
+    fs, gfs = PL["pick_fs"], PL["pick_gfs"]
+    for out in (True, False):
+        side, accent = ("out", (255, 176, 32)) if out else ("in", (90, 180, 255))
+        im = Image.new("RGBA", (PK_W, PK_H), PANEL + (255,)); d = ImageDraw.Draw(im)
+        d.rectangle([0, 0, PK_W - 1, PK_H - 1], outline=accent + (255,), width=3)
+        d.text((14, 10), ("PICK AN OUT ROLE" if out else "PICK AN IN ROLE") + "  -  a group, then a role", font=font(gfs), fill=accent)
+        d.line([PK_GW + 2, PK_HEAD, PK_GW + 2, PK_H - 10], fill=(70, 70, 70), width=2)
+        im.save(o(f"pick_bg_{side}.png"))
+        for t, (nm, _f, _c) in enumerate(pk_groups(out)):
+            for on in (True, False):
+                im = Image.new("RGBA", (PK_GBW, PK_GBH), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+                d.rounded_rectangle([0, 0, PK_GBW - 1, PK_GBH - 1], 6, fill=accent + (255,) if on else (34, 33, 34, 255),
+                                    outline=accent + (255,) if on else (100, 100, 100, 255), width=2)
+                text_c(d, (PK_GBW / 2, (PK_GBH - gfs) / 2 - 2), nm, font(gfs), (20, 18, 18, 255) if on else (235, 235, 235, 255))
+                im.save(o(f"pick_{side}_g{t}_{'on' if on else 'off'}.png"))
+        for k in range(16):                                  # slot k: one frame per group (blank where the group is shorter)
+            strip = Image.new("RGBA", (PK_IBW, PK_IBH * NGROUPS), (0, 0, 0, 0)); d = ImageDraw.Draw(strip)
+            for t, (_nm, first, cnt) in enumerate(pk_groups(out)):
+                if k >= cnt: continue
+                y = t * PK_IBH
+                d.rounded_rectangle([0, y, PK_IBW - 1, y + PK_IBH - 1], 6, fill=(34, 33, 34, 255), outline=(110, 110, 110, 255), width=2)
+                text_c(d, (PK_IBW / 2, y + (PK_IBH - fs) / 2 - 2), pk_name(out, first + k), font(fs), (240, 240, 240, 255))
+            strip.save(o(f"pick_{side}_i{k}.png"))
+        im = Image.new("RGBA", (PK_IBW, PK_IBH), accent + (60,)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle([0, 0, PK_IBW - 1, PK_IBH - 1], 6, outline=accent + (255,), width=4)
+        im.save(o(f"pick_mark_{side}.png"))
+    im = Image.new("RGBA", PK_CLOSE[2:], (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rounded_rectangle([0, 0, PK_CLOSE[2] - 1, PK_CLOSE[3] - 1], 5, fill=(60, 58, 58, 255), outline=(200, 200, 200, 255), width=2)
+    text_c(d, (PK_CLOSE[2] / 2, (PK_CLOSE[3] - 18) / 2 - 2), "CLOSE", font(18), (255, 255, 255, 255))
+    im.save(o("pick_close.png"))
+
+def picker():
+    """The role picker (src: patchControl kRolePick / kPickGroup / kPickItem). A group button shows its roles; a role
+    sets the jack's role and shuts the picker; CLOSE shuts it. The tap areas sit on top of the pictures."""
+    kids = []
+    for out in (True, False):
+        side, show = ("out", when(P_PICKOPEN, 1, 3)) if out else ("in", when(P_PICKOPEN, 2, 3))
+        kids.append(entry(f"picker {side}", "Image", image(f"pick_bg_{side}.png"), (PK_X, PK_Y, PK_W, PK_H), hide=show))
+        for t in range(len(pk_groups(out))):
+            kids.append(entry(f"pick {side} group {t}", "Button",
+                              {"version": 2, "onImage": f"pick_{side}_g{t}_on.png", "offImage": f"pick_{side}_g{t}_off.png", "buttonId": t,
+                               "numButtonsInGroup": NGROUPS, "handleName": f"Parameter {P_PICKGROUP}", "gestureBehaviour": "Instant"},
+                              pk_group_rect(t), focus="Yes", hide=show))
+        for k in range(16):
+            kids.append(entry(f"pick {side} item {k}", "Image", image(f"pick_{side}_i{k}.png", NGROUPS, f"Parameter {P_PICKGROUP}"), pk_item_rect(k), hide=show))
+            kids.append(entry(f"pick {side} mark {k}", "Image", image(f"pick_mark_{side}.png"), pk_item_rect(k), hide=show + when(P_PICKMARK, k + 1, 17)))
+            kids.append(entry(f"pick {side} tap {k}", "Button",
+                              {"version": 2, "onImage": "tap_clear.png", "offImage": "tap_clear.png", "buttonId": k + 1,
+                               "numButtonsInGroup": 17, "handleName": f"Parameter {P_PICKITEM}", "gestureBehaviour": "Instant"},
+                              pk_item_rect(k), focus="Yes", hide=show))
+        kids.append(entry(f"pick {side} close", "Button",
+                          {"version": 2, "onImage": "pick_close.png", "offImage": "pick_close.png", "buttonId": 0,
+                           "numButtonsInGroup": 3, "handleName": f"Parameter {P_PICKOPEN}", "gestureBehaviour": "Instant"},
+                          PK_CLOSE, focus="Yes", hide=show))
+    return kids
 SP = {"sel": 106, "role": 152, "depth": 210, "switch": 268, "colour": 322, "unpatch": 478, "help": 518}   # side panel rows
 
 def patch_defs(local_defs):
-    """roleTap: an invisible area over a jack's name that opens its role (PATCH_LAYOUTS: role_tap / role_popup).
-    tapBox: a framed box (the text is a Label on top); tap = the knob pop-up, the encoder steps through the choices.
+    """tapBox: a framed box (the text is a Label on top); tap = the knob pop-up, the encoder steps through the choices.
     tapArea: the same without the frame (over a picture)."""
-    local_defs.append({"key": "roleTap", "value": component([entry("area", "Image", image("tap_clear.png"), (0, 0, 72, 17))],
-                                                            [action(PL["role_tap"], "Show Overlay", "Data", ROLE_POPUP),
-                                                             action("Enter Pressed", "Show Overlay", "Data", ROLE_POPUP)])})
     widths = sorted({w for (w, _f) in ROLE_BOXES["top"] + ROLE_BOXES["side"]})
     for key, img, w in [(f"tapBox{w}", f"role_box{w}.png", w) for w in widths] + [("tapArea", "tap_clear.png", 108)]:
         foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
@@ -1338,11 +1376,6 @@ def patch_defs(local_defs):
         local_defs.append({"key": key, "value": component([entry("box", "Image", image(img), (0, 0, w, 36)), foc],
                                                            [action("Mouse Down", "Show Overlay", "Data", "knob overlay"),
                                                             action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])})
-    menu = Obj([("version", 1), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
-                ("withNumbers", False), ("handleName", "Data")])
-    ov = component([entry("overlay", "MenuOverlay", menu, (0, 0, 1280, 800), focus="Yes")])
-    ov["ignoreMousePresses"] = True
-    local_defs.append({"key": "menu overlay", "value": ov})
 
 def make_patch_images(o):
     W = 1280
@@ -1699,7 +1732,7 @@ def main():
                        ("key", [note_name(n) for n in range(24, 85)])):
         value_strip(o(f"set_{nm}.png"), labels, 260, 48, 21)                # the SET page's value boxes
     make_set_kit_images(o); led_hslider_art(o)
-    if not DESKTOP: make_menutest_images(o)
+    make_picker_images(o)
     value_strip(o("pbase_strip.png"), [note_name(n) for n in range(12, 85)], 108, 36, 17)
     value_strip(o("div_strip.png"), DIVS, 108, 36, 17)
     value_strip(o("slen_strip.png"), DIVS, 76, 24, 13)
@@ -1777,7 +1810,7 @@ def main():
     make_patch_images(o)
     make_out_images(o)
     patch_defs(local_defs)
-    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)] + ([] if DESKTOP else [menutest_tab(local_defs)])
+    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])

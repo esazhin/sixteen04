@@ -164,6 +164,27 @@ int main()
         p.patchWorker(lo, li, lv, ls, ln, seq, info);
         CHECK(p.getInt(P::kSelType) == 4 && p.getInt(P::kSelItem) == 0, "TYPE / ITEM follow a role set elsewhere");
     }
+    {   // the role picker: a name tap opens it on the jack's group; a group shows its roles; a role is set and it shuts
+        P p;
+        p.set(P::kRolePick, (float)(kJacks + 3 + 1));     // IN 3's name (VCA 2)
+        CHECK(p.getInt(P::kRolePick) == 0 && p.getInt(P::kPickOpen) == 2, "IN name: the IN picker opens");
+        CHECK(p.getInt(P::kPatchSel) == kJacks + 3 && p.getInt(P::kPickGroup) == 0 && p.getInt(P::kPickMark) == 2, "on VCA, VCA 2 lit");
+        CHECK(p.patchMsg_ == "VCA 2: pick a new role", "picker help (%s)", p.patchMsg_.c_str());
+        p.set(P::kPickGroup, 2.0f);                       // PITCH: browsing only
+        CHECK(p.colName(false, 3) == "VCA 2" && p.getInt(P::kPickMark) == 0, "a group tap changes nothing");
+        p.set(P::kPickItem, 9.0f);                        // PITCH has 8: an empty square
+        CHECK(p.colName(false, 3) == "VCA 2" && p.getInt(P::kPickOpen) == 2, "an empty square does nothing");
+        p.set(P::kPickItem, 5.0f);
+        CHECK(p.colName(false, 3) == "PITCH 5" && p.getInt(P::kPickOpen) == 0 && p.getInt(P::kPickItem) == 0, "PITCH 5 set, picker shut (%s)", p.colName(false, 3).c_str());
+        CHECK(p.getInt(P::kSelType) == 2 && p.getInt(P::kSelItem) == 4, "TYPE / ITEM follow the picker");
+        p.set(P::kRolePick, 17.0f);                       // OUT 16's name
+        CHECK(p.getInt(P::kPickOpen) == 1, "OUT name: the OUT picker opens");
+        p.set(P::kPickGroup, 11.0f);                      // OUT has 8 groups: clamps
+        CHECK(p.getInt(P::kPickGroup) == 7, "OUT group clamps (%d)", p.getInt(P::kPickGroup));
+        p.set(P::kPickOpen, 0.0f); CHECK(p.patchMsg_ == "Tap an OUT or an IN to patch.", "CLOSE: the hint");
+        p.set(P::kRolePick, 1.0f); tapIn(p, 5);
+        CHECK(p.getInt(P::kPickOpen) == 0, "a jack tap shuts the picker");
+    }
     {   // a bus with no VCA jack on the bay keeps its own envelope; with a VCA jack fed nothing it is silent
         P p; quietSine(p); p.set(P::kInRole0 + 0, (float)(kDPitch + 0)); p.voiceOn(0, 57, 100); double r; int z;
         render(p, 20, r, z); CHECK(r > 0.01, "no VCA 1 jack: bus 1 plays on its AMP ENV (%.4f)", r);
