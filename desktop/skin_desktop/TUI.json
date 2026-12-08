@@ -18120,7 +18120,7 @@
                     }
                 },
                 {
-                    "key": "qlArea294x376",
+                    "key": "qlArea282x364",
                     "value": {
                         "version": 2,
                         "actions": [
@@ -18171,14 +18171,14 @@
                                     "showWhenDataModelInvalid": "Show",
                                     "whenVisible": "Always",
                                     "boundsType": "Absolute",
-                                    "bounds": "0 0 294 376"
+                                    "bounds": "0 0 282 364"
                                 }
                             }
                         ]
                     }
                 },
                 {
-                    "key": "qlArea314x376",
+                    "key": "qlArea302x364",
                     "value": {
                         "version": 2,
                         "actions": [
@@ -18229,7 +18229,7 @@
                                     "showWhenDataModelInvalid": "Show",
                                     "whenVisible": "Always",
                                     "boundsType": "Absolute",
-                                    "bounds": "0 0 314 376"
+                                    "bounds": "0 0 302 364"
                                 }
                             }
                         ]
@@ -95778,7 +95778,7 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "section 0",
-                                "type": "qlArea294x376",
+                                "type": "qlArea282x364",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -95799,7 +95799,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "24 56 294 376"
+                                "bounds": "30 62 282 364"
                             }
                         },
                         {
@@ -95807,7 +95807,7 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "section 1",
-                                "type": "qlArea294x376",
+                                "type": "qlArea282x364",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -95828,7 +95828,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "330 56 294 376"
+                                "bounds": "336 62 282 364"
                             }
                         },
                         {
@@ -95836,7 +95836,7 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "section 2",
-                                "type": "qlArea294x376",
+                                "type": "qlArea282x364",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -95857,7 +95857,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "636 56 294 376"
+                                "bounds": "642 62 282 364"
                             }
                         },
                         {
@@ -95865,7 +95865,7 @@
                             "componentData": {
                                 "version": 1,
                                 "name": "section 3",
-                                "type": "qlArea314x376",
+                                "type": "qlArea302x364",
                                 "data": {
                                     "version": 1,
                                     "handleName": "Data"
@@ -95886,7 +95886,7 @@
                                 "showWhenDataModelInvalid": "Show",
                                 "whenVisible": "Always",
                                 "boundsType": "Absolute",
-                                "bounds": "942 56 314 376"
+                                "bounds": "948 62 302 364"
                             }
                         },
                         {

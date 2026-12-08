@@ -850,7 +850,7 @@ def set_tab(local_defs):
     kids = [entry("background", "Image", image("bg_set.png"), (0, 0, 1280, 628))]
     for r, row in enumerate(SET_QL):                  # a touch anywhere in a section: its Q-Link bank (under the controls)
         _nm, _col, x0, x1 = SET_SECT[r]
-        kids.append(qlink_area(f"section {r}", row[0], (x0, SET_Y0, x1 - x0, SET_Y1 - SET_Y0)))
+        kids.append(qlink_area(f"section {r}", row[0], (x0 + 6, SET_Y0 + 6, x1 - x0 - 12, SET_Y1 - SET_Y0 - 12)))   # inside the frame
     for kind, p, name, sec, dx, row, img in SET_ITEMS:
         x, y = set_item_xy(sec, dx, row)
         if kind == "fader":
