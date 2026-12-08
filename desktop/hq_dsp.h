@@ -116,12 +116,14 @@ class StackFilter
 {
 public:
     static constexpr int kMax = 16, kQuads = kMax / 4, kBlock = 16;
-    void setSampleRate(double sr) { sr_ = sr; for (auto& s : svf_) s.setSampleRate(sr); dirty_ = true; }
+    // Every model's filters are built here, off the audio thread (prepare()); a model change on the audio thread only
+    // picks another set (review 2026-12-08: the rebuild ran new / delete / string matching inside process()).
+    void setSampleRate(double sr) { sr_ = sr; for (auto& s : svf_) s.setSampleRate(sr); buildAll(); }
     void setDrive(float d) { for (auto& s : svf_) s.setDrive(d); }
     void setModel(int m)
     {
         m = m < 0 ? 0 : (m >= kNumModels ? kNumModels - 1 : m);
-        if (m != model_) { model_ = m; dirty_ = true; }
+        if (m != model_) { model_ = m; pos_ = 0; used_ = 0; for (auto& q : q_[m]) q.live = false; }   // (reset on first use)
     }
     // voice k: cutoff in Hz, svfRes = the SDK SVF's 0..1 (CLEAN), raw = the RESONANCE fader 0..1 (the models)
     void set(int k, float cutoffHz, float svfRes, float raw)
@@ -130,68 +132,72 @@ public:
         note_[k] = 12.0f * std::log2(std::max(5.0f, cutoffHz) / 440.0f);
         raw_ = raw;
     }
-    void reset() { for (auto& s : svf_) s.reset(); for (auto& q : q_) if (q.f) q.f->reset(); pos_ = 0; }
+    void reset() { for (auto& s : svf_) s.reset(); for (auto& m : q_) for (auto& q : m) { if (q.f) q.f->reset(); q.live = false; } pos_ = 0; }
     // in place: x[0..n) -> filtered
     void process(float* x, int n, mpc::dsp::SVF::Mode mode)
     {
-        if (dirty_) rebuild();
-        if (model_ == 0 || !ok_) { for (int k = 0; k < n; ++k) x[k] = svf_[k].process(x[k], mode); return; }
+        if (model_ == 0 || !ok_[model_]) { for (int k = 0; k < n; ++k) x[k] = svf_[k].process(x[k], mode); return; }
+        Quad* qs = q_[model_];
         if (pos_ == 0)                                    // a new 16-sample block: coefficients for the quads in use
         {
             used_ = (n + 3) / 4;
             const float res = std::min(0.97f, raw_ * 0.97f);
             for (int i = 0; i < used_; ++i)
             {
-                Quad& q = q_[i];
+                Quad& q = qs[i];
                 if (!q.live) { q.f->reset(); q.live = true; }   // (back in use: no stale ringing)
                 for (int l = 0; l < 4; ++l) q.f->makeCoefficients(l, note_[std::min(i * 4 + l, n - 1)], res);
                 q.f->prepareBlock();
             }
-            for (int i = used_; i < kQuads; ++i) q_[i].live = false;
+            for (int i = used_; i < kQuads; ++i) qs[i].live = false;
         }
         const float g = kModels[model_].gain;
         for (int i = 0; i < used_; ++i)
         {
             float in[4] = { 0, 0, 0, 0 }, out[4];
             for (int l = 0; l < 4 && i * 4 + l < n; ++l) in[l] = x[i * 4 + l];
-            q_[i].f->processQuadSample(in, out);
+            qs[i].f->processQuadSample(in, out);
             for (int l = 0; l < 4 && i * 4 + l < n; ++l) x[i * 4 + l] = out[l] * g;
         }
         for (int k = used_ * 4; k < n; ++k) x[k] = svf_[k].process(x[k], mode);   // (more voices mid-block: until the next one)
-        if (++pos_ == kBlock) { for (int i = 0; i < used_; ++i) q_[i].f->concludeBlock(); pos_ = 0; }
+        if (++pos_ == kBlock) { for (int i = 0; i < used_; ++i) qs[i].f->concludeBlock(); pos_ = 0; }
     }
 private:
     struct Quad { std::unique_ptr<sfpp::Filter> f; std::vector<float> delay; bool live = false; };
-    void rebuild()
+    void buildAll()
     {
-        dirty_ = false; ok_ = false; pos_ = 0; used_ = 0;
-        for (auto& q : q_) { q.f.reset(); q.live = false; }
-        if (model_ == 0) return;
-        const ModelDef& d = kModels[model_];
-        for (auto& q : q_)
+        pos_ = 0; used_ = 0;
+        for (int m = 1; m < kNumModels; ++m)
         {
-            auto f = std::make_unique<sfpp::Filter>();
-            f->setFilterModel(d.model);
-            bool found = false;
-            for (auto& c : sfpp::Filter::availableModelConfigurations(d.model))
-                if (c.toString() == d.config) { f->setModelConfiguration(c); found = true; break; }
-            if (!found) return;
-            f->setSampleRateAndBlockSize(sr_, kBlock);
-            f->setQuad();
-            const size_t dl = sfpp::Filter::requiredDelayLinesSizes(d.model, f->getModelConfiguration());
-            if (dl > 0) { q.delay.assign(dl * 4 + 64, 0.0f); f->provideAllDelayLines(q.delay.data()); }
-            if (!f->prepareInstance()) return;
-            f->reset();
-            q.f = std::move(f);
+            ok_[m] = false;
+            const ModelDef& d = kModels[m];
+            for (auto& q : q_[m])
+            {
+                q.f.reset(); q.live = false;
+                auto f = std::make_unique<sfpp::Filter>();
+                f->setFilterModel(d.model);
+                bool found = false;
+                for (auto& c : sfpp::Filter::availableModelConfigurations(d.model))
+                    if (c.toString() == d.config) { f->setModelConfiguration(c); found = true; break; }
+                if (!found) break;                        // (unknown config: this model plays CLEAN rather than guess)
+                f->setSampleRateAndBlockSize(sr_, kBlock);
+                f->setQuad();
+                const size_t dl = sfpp::Filter::requiredDelayLinesSizes(d.model, f->getModelConfiguration());
+                if (dl > 0) { q.delay.assign(dl * 4 + 64, 0.0f); f->provideAllDelayLines(q.delay.data()); }
+                if (!f->prepareInstance()) break;
+                f->reset();
+                q.f = std::move(f);
+            }
+            ok_[m] = true;
+            for (auto& q : q_[m]) if (!q.f) ok_[m] = false;
         }
-        ok_ = true;
     }
     double sr_ = 44100.0;
     mpc::dsp::SVF svf_[kMax];
-    Quad q_[kQuads];
+    Quad q_[kNumModels][kQuads];                          // [model][quad]; model 0 (CLEAN) uses svf_
     float note_[kMax] = {}, raw_ = 0.0f;
     int model_ = 0, pos_ = 0, used_ = 0;
-    bool dirty_ = true, ok_ = false;
+    bool ok_[kNumModels] = {};
 };
 
 // ---- send effects -----------------------------------------------------------------------------------------------

@@ -17,7 +17,7 @@ CXX=${CXX:-g++}
 # (the paths may contain spaces: every -I is quoted)
 cxx() { $CXX -I"$E/clap/include" -I"$E/sst-basic-blocks/include" -I"$E/sst-filters/include" -I"$E/sst-waveshapers/include" \
              -I"$E/sst-effects/include" -I"$R/sdk/framework" -I"$R/plugins/Sixteen04/src" -I"$D" $(pkg-config --cflags cairo x11 freetype2) "$@"; }
-cxx -std=c++20 -O2 -fPIC -shared -fvisibility=hidden -march=x86-64-v2 -DNDEBUG \
+cxx -std=c++20 -O2 -fno-math-errno -fno-trapping-math -fPIC -shared -fvisibility=hidden -march=x86-64-v2 -DNDEBUG \
   -static-libstdc++ -static-libgcc "$D/clap_entry.cpp" "$B/skin_blob.S" -x c "$D/glibc_compat.c" -x none \
   -Wl,--wrap=sqrtf,--wrap=asinf -o "$B/Sixteen04.clap" $LIBS
 echo "built $B/Sixteen04.clap"

@@ -40,9 +40,9 @@ int main()
     CHECK(padBusAfter(p, [&] { p.set(P::kBusVoice0 + 4 * kVP + 3, 0.3f); }) == 4, "touched bus 5 VOICE -> pads on bus 5");
     CHECK(padBusAfter(p, [&] { p.set(P::kStack0 + 2 * 5 + 0, 3.0f); }) == 2, "touched bus 3 STACK -> pads on bus 3");
     CHECK(padBusAfter(p, [&] { p.setProgram(1); }) == 2, "preset load must not move the edit bus (got %d)", p.padVoice_);
-    CHECK(padBusAfter(p, [&] { p.set(P::kVolume, 0.5f); p.set(P::kPitch0 + 3, 5.0f); }) == 2, "non-voice params don't move it");
+    CHECK(padBusAfter(p, [&] { p.set(P::kVolume, 0.5f); p.set(P::kPitch0 + 3, 0.5f); }) == 2, "non-voice params don't move it");
     p.set(P::kPadBus, 6.0f);
-    CHECK(padBusAfter(p, [&] { p.set(P::kBusVoice0 + 1 * kVP, 0.4f); }) == 6, "fixed Pad Bus 7 ignores edits");
+    CHECK(padBusAfter(p, [&] { p.set(P::kBusVoice0 + 1 * kVP, 1.0f); }) == 6, "fixed Pad Bus 7 ignores edits");
     std::printf(fails ? "FAIL\n" : "PASS\n");
     return fails ? 1 : 0;
 }

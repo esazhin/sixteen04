@@ -66,7 +66,7 @@ const clap_plugin_descriptor_t kDesc = {
     "",
     "",
     "",
-    "0.2.0",
+    kVersionText,
     "A 1601-style analogue step sequencer with eight voices, a patchbay and Surge's filters and effects",
     kFeatures,
 };
@@ -83,7 +83,7 @@ struct Plug
     double sr = 44100.0;
     std::vector<std::vector<float>> scratch;     // for outputs the host left out
     std::vector<mpc::MidiEvent> midi;
-    struct NoteOut { bool on; int ch, note, vel; };
+    struct NoteOut { bool on; int ch, note, vel; uint32_t time; };
     std::vector<NoteOut> notesOut;
     struct Page { std::string section, name; clap_id ids[CLAP_REMOTE_CONTROLS_COUNT]; };
     std::vector<Page> pages;                     // Bitwig's device panel / controller pages (remote controls)
@@ -244,7 +244,7 @@ bool pInit(const clap_plugin_t* p)
     s->hostParams = static_cast<const clap_host_params_t*>(s->host->get_extension(s->host, CLAP_EXT_PARAMS));
     s->hostRemote = static_cast<const clap_host_remote_controls_t*>(s->host->get_extension(s->host, CLAP_EXT_REMOTE_CONTROLS));
     s->midi.reserve(1024); s->notesOut.reserve(512);
-    s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel }); };
+    s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel, (uint32_t)std::max(0, s->eng->noteFrame()) }); };
     return true;
 }
 void pDestroy(const clap_plugin_t* p) { Plug* s = Plug::of(p); s->gui.reset(); delete s; }
@@ -309,7 +309,8 @@ clap_process_status pProcess(const clap_plugin_t* p, const clap_process_t* pr)
         for (auto& n : s->notesOut)
         {
             clap_event_note_t e{};
-            e.header.size = sizeof e; e.header.time = 0; e.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+            e.header.size = sizeof e; e.header.time = n.time;   // the frame the step played at (sample-accurate stepping)
+            e.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
             e.header.type = n.on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF; e.header.flags = 0;
             e.note_id = -1; e.port_index = 0; e.channel = (int16_t)(n.ch & 15); e.key = (int16_t)n.note;
             e.velocity = n.on ? n.vel / 127.0 : 0.0;

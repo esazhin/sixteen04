@@ -29,6 +29,8 @@ public:
         shape_ = shape < 0.0f ? 0.0f : (shape > 1.0f ? 1.0f : shape);
         bendK_ = std::exp2((0.5f - shape_) * 4.0f);               // saw: t^k, k = 4 .. 1/4
         bend_ = std::fabs(shape_ - 0.5f) > 0.004f;
+        sawDc_ = bend_ ? (bendK_ - 1.0f) / (bendK_ + 1.0f) : 0.0f;   // the mean of 1 - 2 t^k: taken out (review 2026-12-08:
+                                                                     // up to +-0.6 DC, thumps when SHAPE is modulated)
         if (wave_ == 1) off_ = 0.5f * (0.05f + 0.9f * shape_);                    // the triangle's fundamental peaks at p / 2 + 1/4
         else if (wave_ >= 3)
         {
@@ -47,9 +49,13 @@ public:
         {
             case 0:
             {
-                const float x = std::sin(6.2831853f * t);
                 const float a = shape_ > 0.5f ? (shape_ - 0.5f) * 2.0f : 0.0f;
-                y = a > 0.0f ? std::sin(std::asin(x) * (1.0f + 4.0f * a)) : x;   // sin(g * asin x): folds as g grows
+                if (a > 0.0f)                                 // sin(g * asin(sin 2 pi t)): folds as g grows. asin(sin 2 pi t)
+                {                                             // is a triangle, computed directly (one sin instead of three calls)
+                    const float tri = t < 0.25f ? 6.2831853f * t : (t < 0.75f ? 3.1415927f - 6.2831853f * t : 6.2831853f * t - 6.2831853f);
+                    y = std::sin(tri * (1.0f + 4.0f * a));
+                }
+                else y = std::sin(6.2831853f * t);
                 break;
             }
             case 1:
@@ -59,7 +65,7 @@ public:
                 break;
             }
             case 2:
-                y = 1.0f - 2.0f * (bend_ ? std::pow(t, bendK_) : t) + blep(t, dt);   // falling: in sine phase
+                y = 1.0f - 2.0f * (bend_ ? std::pow(t, bendK_) : t) - sawDc_ + blep(t, dt);   // falling: in sine phase
                 break;
             default:
             {
@@ -83,7 +89,7 @@ private:
         if (t > 1.0f - dt) { t = (t - 1.0f) / dt; return t * t + t + t + 1.0f; }
         return 0.0f;
     }
-    float sr_ = 44100.0f, inc_ = 0.0f, ph_ = 0.0f, shape_ = 0.5f, bendK_ = 1.0f, off_ = 0.0f;
+    float sr_ = 44100.0f, inc_ = 0.0f, ph_ = 0.0f, shape_ = 0.5f, bendK_ = 1.0f, off_ = 0.0f, sawDc_ = 0.0f;
     int wave_ = 0;
     bool bend_ = false;
 };

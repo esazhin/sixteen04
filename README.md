@@ -5,7 +5,7 @@ A four-page, 1601-style analog step sequencer with eight built-in voices, for st
 
 ![SEQ page](docs/screenshots/seq.png)
 
-Free and open source (MIT). Not affiliated with or endorsed by Akai Professional, inMusic, ARP or Behringer.
+Free and open source (source MIT; the built plugins GPL-3.0-or-later, see below). Not affiliated with or endorsed by Akai Professional, inMusic, ARP or Behringer.
 
 ## What it is
 
@@ -61,8 +61,8 @@ More on the desktop build in [desktop/README.md](desktop/README.md).
 ## Licence and credits
 
 * Sixteen04: MIT, (c) 2026 esazhin. See [LICENSE](LICENSE).
-* The desktop CLAP binary links the Surge Synth Team's sst libraries and is distributed under GPL-3.0
-  ([desktop/LICENSE](desktop/LICENSE)). The MPC plugin contains no GPL code.
+* The desktop CLAP binary and, since 0.3.0, the MPC plugin compile in the Surge Synth Team's sst libraries (HQ mode),
+  so both binaries are distributed under GPL-3.0-or-later ([desktop/LICENSE](desktop/LICENSE)).
 * Built with Akai's MPC plugin SDK (MIT, inMusic Brands). Fonts: Titillium Web and Fira Sans (SIL OFL).
 * "ARP 1601" and "Behringer 1601" are named only to describe the inspiration; Sixteen04 contains no material from
   either.

@@ -21,14 +21,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---------------------------------------------------------------------------
-Scope: this MIT licence covers the source in this repository and the MPC
-plugin built from it (plugins/Sixteen04, tools, tests).
+Scope: this MIT licence covers the source in this repository written for
+Sixteen04 (plugins/Sixteen04, desktop, tools, tests).
 
-The desktop CLAP build (desktop/, Sixteen04.clap) links the Surge Synth Team's
-sst-basic-blocks, sst-filters, sst-waveshapers and sst-effects, which are
-GPL-3.0. A Sixteen04.clap binary is therefore distributed under GPL-3.0-or-later
-as a whole; see desktop/LICENSE. The code in desktop/ written for Sixteen04 is
-also available under the MIT licence above.
+Both binaries compile in the Surge Synth Team's sst-basic-blocks, sst-filters,
+sst-waveshapers and sst-effects, which are GPL-3.0: the desktop CLAP build
+(Sixteen04.clap) and, since 0.3.0, the MPC plugin (its HQ quality mode). A
+Sixteen04.clap or MPC plugin binary is therefore distributed under
+GPL-3.0-or-later as a whole; see desktop/LICENSE. The Sixteen04 source itself
+remains available under the MIT licence above.
 
 Fonts in desktop/fonts are under the SIL Open Font License (OFL-*.txt there).
 The MPC plugin SDK (sdk/, a git submodule) is MIT, (c) inMusic Brands, Inc.

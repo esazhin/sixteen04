@@ -27,7 +27,7 @@ static void render(int nv, float interval, float spread, double& rl, double& rr,
     p.set(P::kSpread0, spread);
     for (int q = 0; q < 4; ++q) p.set(P::kBusVoice0 + kIdxSend1 + q, 0.0f);
     p.set(P::kBusVoice0 + kIdxWave, 0.0f);                 // sine
-    p.set(P::kBusVoice0 + kIdxCutoff, 18000.0f);
+    p.set(P::kBusVoice0 + kIdxCutoff, 100.0f);             // wide open (0-100 %)
     std::vector<std::vector<float>> buf(24, std::vector<float>(512)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
     p.voiceOn(0, 57, 100);
     double sl = 0, sr = 0, slr = 0;

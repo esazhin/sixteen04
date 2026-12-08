@@ -34,11 +34,9 @@
 // HQ-capable build (desktop CLAP always; the MPC since 0.3.0 via tools/build_mpc.py): Surge's filters and effects
 // (GPL-3.0), see desktop/hq_dsp.h. QUALITY (a parameter) picks them at run time: ECO = the plain engine below.
 #include "hq_dsp.h"
-using MainFilter = sixteen04hq::Filter;
 using FxDelay = sixteen04hq::Delay;
 using FxReverb = sixteen04hq::Reverb;
 #else
-using MainFilter = mpc::dsp::SVF;
 using FxDelay = sixteen04::PingPong;
 using FxReverb = sixteen04::Reverb;
 #endif
@@ -249,6 +247,7 @@ public:
 #ifdef SIXTEEN04_DESKTOP
     // the sequence's notes (OUTPUT on) for the CLAP wrapper's note-out port: on/off, channel, note, velocity
     std::function<void(bool, int, int, int)> noteOut_;
+    int noteFrame() const { return noteFrame_; }               // the block frame of the note being sent (CLAP timestamps)
 #endif
     // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
     struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; };
@@ -933,11 +932,11 @@ public:
 
     void prepare(double sampleRate, int maxBlock) override
     {
-        sr_ = (float)sampleRate;
+        sr_ = (float)sampleRate; srLog_.store(sr_);
+        hostReady_.store(true);                                   // the worker may talk to the host now
         for (Voice& v : voices_)
         {
-            v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate); v.filt.setSampleRate(sampleRate); v.filtR.setSampleRate(sampleRate);
-            v.lowCut.setSampleRate(sampleRate); v.lowCutR.setSampleRate(sampleRate);
+            v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate);
             for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
             v.sf.setSampleRate(sampleRate);
             for (auto& f : v.lowCutK) f.setSampleRate(sampleRate);
@@ -955,7 +954,7 @@ public:
     {
         for (Voice& v : voices_)
         {
-            v.env.reset(); v.fenv.reset(); v.filt.reset(); v.filtR.reset(); v.lowCut.reset(); v.lowCutR.reset();
+            v.env.reset(); v.fenv.reset();
             v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
         }
         drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset(); comb_.reset(); reverbEco_.reset();
@@ -1105,6 +1104,7 @@ public:
 
     void process(mpc::ProcessContext& ctx) override
     {
+        noteFrame_ = 0;
         const auto cpuT0 = std::chrono::steady_clock::now();      // DSP load meter (log + SET STATUS), see cpuDone()
         struct CpuDone { Sixteen04* p; std::chrono::steady_clock::time_point t0; int n; ~CpuDone() { p->cpuDone(t0, n); } } cpuDone{ this, cpuT0, ctx.numFrames };
         {   // exactly one bus touched since the last block = the user is editing it (a preset / state load touches all)
@@ -1118,7 +1118,7 @@ public:
         if (lastCallUs_ > 0)
         {
             const int callUs = (int)(nowUs - lastCallUs_);
-            if (callUs > wCallMaxUs_.load(std::memory_order_relaxed)) wCallMaxUs_.store(callUs, std::memory_order_relaxed);
+            atomicMax(wCallMaxUs_, callUs);
         }
         lastCallUs_ = nowUs;
         dBlockUs_.store((int)((long long)n * 1000000 / (long long)sr_), std::memory_order_relaxed);
@@ -1269,6 +1269,7 @@ private:
         unsigned steps = 0;                                   // boundaries played (tests, diagnostics)
         double offPpq = 0.0, sentTo = 0.0, lastBound = -1.0;   // lastBound: the grid point of the last step (tests)
         bool wasActive = false;
+        bool sent = false;                                    // its note went out of the MIDI port: the note-off goes too
     };
 
     // --- step logic (same rules as the HTML mockup) -------------------------
@@ -1418,8 +1419,8 @@ private:
         if (lastStepUs_ > 0)
         {
             const int ms = (int)((nowUs - lastStepUs_) / 1000);
-            if (ms < wGapMin_.load(std::memory_order_relaxed)) wGapMin_.store(ms, std::memory_order_relaxed);
-            if (ms > wGapMax_.load(std::memory_order_relaxed)) wGapMax_.store(ms, std::memory_order_relaxed);
+            atomicMin(wGapMin_, ms);
+            atomicMax(wGapMax_, ms);
         }
         lastStepUs_ = nowUs;
     }
@@ -1458,7 +1459,8 @@ private:
         const int note = std::min(127, std::max(0, noteForValue(get(kPitch0 + pos), base(pos / 16)) + (int)std::lround(noteMod(kDTransp) * 12.0f)));
         const int vel = humanized(pm == 1 ? getInt(kAccent) : getInt(kVelocity));
         const int vb = busOf(pos) - 1;
-        if (getBool(kPort)) { portNote(true, vb, note, vel); rememberSent(note, vel); }
+        L.sent = getBool(kPort);
+        if (L.sent) { portNote(true, vb, note, vel); rememberSent(note, vel); }
         L.note = note; L.chan = vb;
         // FOLLOW FEEDBACK (Eugene 2026-12-05 found it by accident: NOTE REPEAT + the track hearing its own output made the
         // sequence run away upward, a pad pulling it back): the note just played is the next FOLLOW key, on purpose and
@@ -1502,8 +1504,10 @@ private:
     void lineOff(int l)
     {
         Line& L = lines_[l];
-        if (L.note >= 0) { portNote(false, L.chan, L.note, 0); if (getBool(kPort)) sentOffAt_[L.note & 127] = frames_; }
-        L.note = -1;
+        // a note-off only for a note that went out (review 2026-12-08: MIDI OUT off still sent offs), and always for one
+        // that did, even if MIDI OUT was switched off since (no hanging notes on the gear)
+        if (L.note >= 0 && L.sent) { portNote(false, L.chan, L.note, 0); sentOffAt_[L.note & 127] = frames_; }
+        L.note = -1; L.sent = false;
         if (L.voice >= 0 && voiceOwner_[L.voice] == l) { voices_[L.voice].env.noteOff(); voices_[L.voice].fenv.noteOff(); voiceOwner_[L.voice] = kNoOwner; }
         L.voice = -1;
     }
@@ -1512,7 +1516,14 @@ private:
 #ifdef SIXTEEN04_DESKTOP
     void portNote(bool on, int ch, int note, int vel) { if (noteOut_) noteOut_(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
 #else
-    void portNote(bool on, int ch, int note, int vel) { port_.note(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
+    void portNote(bool on, int ch, int note, int vel)
+    {   // timed: the worst send per 5 s goes to the CPU log (review 2026-12-08: is the ALSA write on the audio thread slow?)
+        const auto t0 = std::chrono::steady_clock::now();
+        port_.note(on, ch, note, vel);
+        atomicMax(midiMaxUs_, (int)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+        midiSends_.fetch_add(1, std::memory_order_relaxed);
+        if (noteTap_) noteTap_(on, note, vel);
+    }
 #endif
     // How late an echo may arrive: long only while echoes are actually arriving (track input = All).
     long long echoWindow() const
@@ -1529,20 +1540,19 @@ private:
     // Audio thread writes a ring; the worker reads it (a torn entry only garbles one log line).
     struct Ev { char kind; unsigned char note, vel, held; long long frame; };
     void trace(char kind, int note, int vel)
-    { evs_[evHead_ & 63] = { kind, (unsigned char)note, (unsigned char)vel, (unsigned char)std::min(heldCount_, 255), frames_ }; evHead_.fetch_add(1); }
+    { evs_[evHead_ & 63] = { kind, (unsigned char)note, (unsigned char)vel, (unsigned char)std::min(heldCount_.load(), 255), frames_ }; evHead_.fetch_add(1); }
 
     // --- built-in voices: one per bus ---------------------------------------------
     struct Voice
     {
         sixteen04::Env env, fenv;
-        mpc::dsp::SVF lowCut, lowCutR;                      // MODE: the band's low edge (before the main filter)
-        sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; MainFilter filt; mpc::dsp::WhiteNoise noise;
+        sixteen04::ShapeOsc osc[kMaxStack], oscB[kMaxStack]; sixteen04::NoiseColour ncol; mpc::dsp::WhiteNoise noise;
         float cur = 60.0f, target = 60.0f, vel = 0.8f;
         bool accent = false;
         float lvlS = 1.0f, vcaS = 0.0f;                     // LEVEL and a patched VCA input, slewed (renderChunk)
         float runG = 1.0f;                                  // a free-fed VCA's gate: closes on STOP (renderChunk)
         mpc::dsp::Biquad eqLo, eqHi;
-        MainFilter filtR; mpc::dsp::Biquad eqLoR, eqHiR;   // the right side, used when the stack is spread
+        mpc::dsp::Biquad eqLoR, eqHiR;                     // the right side, used when the stack is spread
         // a filter per stack voice (like a polysynth in unison), and what ANALOG scales: each voice's fixed
         // "component tolerance" (-1..1: tuning, cutoff, level; set once per bus, like voice cards) and its slow drift
         StackFilter sf; mpc::dsp::SVF lowCutK[kMaxStack];
@@ -1602,6 +1612,7 @@ private:
     }
     void stepAt(int f, int n)
     {
+        noteFrame_ = f;                                       // notes sent from here sit at frame f of the block
         const double ppq = segPpq_ + segBlk_ * (double)f / (double)n;
         for (int l = 0; l < kLines; ++l)
         {
@@ -1730,7 +1741,6 @@ private:
             float modeNow = modeKnob;
             const bool modeJack = R.n[kDMode + b] > 0;
             const float drv = 1.0f + 9.0f * p[kIdxDrive] / 100.0f;
-            v.lowCut.setDrive(drv); v.lowCutR.setDrive(drv); v.filt.setDrive(1.0f); v.filtR.setDrive(1.0f);
             for (int k = 0; k < nv; ++k) v.lowCutK[k].setDrive(drv);
             v.sf.setDrive(1.0f);
             using FM = mpc::dsp::SVF::Mode;
@@ -1910,8 +1920,17 @@ private:
     // A note-time destination (TRANSP / GATE / HUMANIZE): the sum of its sources' latest values x DEPTH.
     float noteMod(int d) const
     {
-        Routes r; buildRoutes(r);
-        float a = 0.0f; for (int q = 0; q < r.n[d]; ++q) a += srcNow_[r.src[d][q]] * r.dep[d][q];
+        // only destination d, the same rules as buildRoutes() (review 2026-12-08: a whole 7 KB Routes table on the
+        // audio thread's stack, three times a step)
+        int eff[kJacks]; route(eff);
+        float a = 0.0f; int n = 0;
+        for (int k = 0; k < kLiveJacks && n < kMaxFeeds; ++k)
+        {
+            if (getInt(kInRole0 + k) != d || eff[k] < 0) continue;
+            const int s = getInt(kOutRole0 + eff[k]);
+            if (s < 0 || s >= kOutRoles) continue;
+            a += srcNow_[s] * (get(kDepth0 + k) / 100.0f); ++n;
+        }
         return a;
     }
     std::string colName(bool out, int k) const { return out ? outRoleName(getInt(kOutRole0 + k)) : inRoleName(getInt(kInRole0 + k)); }
@@ -2001,7 +2020,9 @@ private:
         return best;
     }
     static constexpr size_t kMsgMax = 31;   // the SDK hands the MPC at most 31 characters of a value text (mpc_plugin.h kStr)
-    void say(const std::string& m) { std::lock_guard<std::mutex> lk(msgMu_); patchMsg_ = m.substr(0, kMsgMax); ++msgSeq_; }
+    // the cut is only a safety net: tests/textlen_test checks tooLong_ == 0 (a message must fit whole, not be cut)
+    void say(const std::string& m)
+    { std::lock_guard<std::mutex> lk(msgMu_); if (m.size() > kMsgMax) { ++tooLong_; tooLongLast_ = m; } patchMsg_ = m.substr(0, kMsgMax); ++msgSeq_; }
     void syncProxies()
     {
         const int in = selIn();
@@ -2157,56 +2178,64 @@ private:
         return e == k ? "normal from " + colName(true, k) : "nothing in";
     }
     // Worker: jack pictures, help line, side panel. Notifies only what changed.
+    // The host hears the changes after patchMu_ is released (review 2026-12-08: calling back into the MPC while holding
+    // the lock that the screen's parameter writes also take could deadlock, or stall the audio thread behind the host).
     void patchWorker(int* lastOut, int* lastIn, int* lastView, int* lastSrc, int* lastNote, unsigned& lastSeq, std::string& lastInfo)
     {
-        std::lock_guard<std::mutex> lk(patchMu_);
-        auto put = [&](int idx, int val, int& last) { if (val != last || getInt(idx) != val) { last = val; psetq(idx, (float)val); notifyHostParameterChanged(idx); } };
-        int eff[kJacks]; route(eff);
-        for (int k = 0; k < kJacks; ++k)
+        static constexpr int kMaxNotes = 3 * kJacks + kNProxy + kNSideProxies + 8;
+        int toNotify[kMaxNotes]; int nn = 0;
+        auto notify = [&](int i) { if (nn < kMaxNotes) toNotify[nn++] = i; };
         {
-            const int from = cableFrom(k), c = cableOf(k);
-            put(kOutJack0 + k, (from >= 0 ? (getInt(kCableCol0 + from) & 15) + 1 : 0) + (armed_ == k ? kColours + 1 : 0), lastOut[k]);
-            const int iv = (c >= 0 ? (getInt(kCableCol0 + k) & 15) + 1 : 0) + (armed_ == kJacks + k ? kColours + 1 : 0);
-            const int key = c < 0 ? -1 : c * 100 + getInt(kOutRole0 + c);
-            if (key != lastSrc[k]) { lastSrc[k] = key; lastIn[k] = -1; }   // the label text changes with the source (or its role)
-            put(kInJack0 + k, iv, lastIn[k]);
-            const bool live = c < 0 && (k >= kLiveJacks ? getInt(kColMode0 + k) != kModeT && from < 0 : eff[k] == k);
-            const bool back = getBool(kShowSwitches), sel = getInt(kPatchSel) % kJacks == k;
-            put(kColView0 + k, back ? 1 + getInt(kColMode0 + k) * 2 + (live ? 1 : 0) + (sel ? 6 : 0) : 0, lastView[k]);
+            std::lock_guard<std::mutex> lk(patchMu_);
+            auto put = [&](int idx, int val, int& last) { if (val != last || getInt(idx) != val) { last = val; psetq(idx, (float)val); notify(idx); } };
+            int eff[kJacks]; route(eff);
+            for (int k = 0; k < kJacks; ++k)
+            {
+                const int from = cableFrom(k), c = cableOf(k);
+                put(kOutJack0 + k, (from >= 0 ? (getInt(kCableCol0 + from) & 15) + 1 : 0) + (armed_ == k ? kColours + 1 : 0), lastOut[k]);
+                const int iv = (c >= 0 ? (getInt(kCableCol0 + k) & 15) + 1 : 0) + (armed_ == kJacks + k ? kColours + 1 : 0);
+                const int key = c < 0 ? -1 : c * 100 + getInt(kOutRole0 + c);
+                if (key != lastSrc[k]) { lastSrc[k] = key; lastIn[k] = -1; }   // the label text changes with the source (or its role)
+                put(kInJack0 + k, iv, lastIn[k]);
+                const bool live = c < 0 && (k >= kLiveJacks ? getInt(kColMode0 + k) != kModeT && from < 0 : eff[k] == k);
+                const bool back = getBool(kShowSwitches), sel = getInt(kPatchSel) % kJacks == k;
+                put(kColView0 + k, back ? 1 + getInt(kColMode0 + k) * 2 + (live ? 1 : 0) + (sel ? 6 : 0) : 0, lastView[k]);
+            }
+            put(kPatchArmed, armed_ >= 0 ? 1 : 0, lastNote[0]);
+            // side panel follows Q-Link / automation / preset changes to the selected IN
+            const int in = selIn(), col = getInt(kPatchSel) % kJacks;
+            if (get(kDepth0 + in) != seenDepth_) { seenDepth_ = get(kDepth0 + in); psetq(kSelDepth, seenDepth_); }
+            if (getInt(kColMode0 + col) != seenMode_) { seenMode_ = getInt(kColMode0 + col); psetq(kSelMode, (float)seenMode_); }
+            if (cableOf(in) >= 0 && getInt(kCableCol0 + in) != seenCol_) { seenCol_ = getInt(kCableCol0 + in); psetq(kSelColour, (float)seenCol_); }
+            {   // a role changed elsewhere (the full-screen list, a preset): TYPE / ITEM follow
+                const int j = getInt(kPatchSel);
+                const int role = j < kJacks ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks);
+                if (role != seenRole_) syncRoleProxies();
+            }
+            for (int i = 0; i < kNProxy; ++i)                              // VOICE stand-ins: the host hears what they now show
+            { const float v = get(kVProxy0 + i); if (v != lastVProxy_[i]) { lastVProxy_[i] = v; notify(kVProxy0 + i); } }
+            static const int proxies[kNSideProxies] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem,
+                                                        kRolePick, kPickOpen, kPickGroup, kPickItem, kPickMark };
+            // A tap is reset to 0 at once (quietly); the host must hear the 0 too, or it still holds the tapped value and
+            // ignores the next tap on the same jack / UNPATCH (Eugene 2026-12-07: could not re-patch LFO 1 after unpatching it).
+            const unsigned taps = tapSeq_.load();
+            const bool tapped = taps != lastTapSeq_; lastTapSeq_ = taps;
+            for (int q = 0; q < kNSideProxies; ++q)
+            {
+                const float v = get(proxies[q]);
+                const bool momentary = proxies[q] == kJackTap || proxies[q] == kUnpatch || proxies[q] == kRolePick || proxies[q] == kPickItem;
+                if (v != lastProxy_[q] || (momentary && tapped)) { lastProxy_[q] = v; notify(proxies[q]); }
+            }
+            unsigned seq; { std::lock_guard<std::mutex> m(msgMu_); seq = msgSeq_; }
+            if (seq != lastSeq) { lastSeq = seq; psetq(kPatchMsg, getInt(kPatchMsg) ? 0.0f : 1.0f); notify(kPatchMsg); }
+            const std::string info = infoText();
+            if (info != lastInfo)
+            {
+                lastInfo = info; { std::lock_guard<std::mutex> m(msgMu_); patchInfo_ = info; }
+                psetq(kPatchInfo, getInt(kPatchInfo) ? 0.0f : 1.0f); notify(kPatchInfo);
+            }
         }
-        put(kPatchArmed, armed_ >= 0 ? 1 : 0, lastNote[0]);
-        // side panel follows Q-Link / automation / preset changes to the selected IN
-        const int in = selIn(), col = getInt(kPatchSel) % kJacks;
-        if (get(kDepth0 + in) != seenDepth_) { seenDepth_ = get(kDepth0 + in); psetq(kSelDepth, seenDepth_); }
-        if (getInt(kColMode0 + col) != seenMode_) { seenMode_ = getInt(kColMode0 + col); psetq(kSelMode, (float)seenMode_); }
-        if (cableOf(in) >= 0 && getInt(kCableCol0 + in) != seenCol_) { seenCol_ = getInt(kCableCol0 + in); psetq(kSelColour, (float)seenCol_); }
-        {   // a role changed elsewhere (the full-screen list, a preset): TYPE / ITEM follow
-            const int j = getInt(kPatchSel);
-            const int role = j < kJacks ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks);
-            if (role != seenRole_) syncRoleProxies();
-        }
-        for (int i = 0; i < kNProxy; ++i)                              // VOICE stand-ins: the host hears what they now show
-        { const float v = get(kVProxy0 + i); if (v != lastVProxy_[i]) { lastVProxy_[i] = v; notifyHostParameterChanged(kVProxy0 + i); } }
-        static const int proxies[kNSideProxies] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem,
-                                                    kRolePick, kPickOpen, kPickGroup, kPickItem, kPickMark };
-        // A tap is reset to 0 at once (quietly); the host must hear the 0 too, or it still holds the tapped value and
-        // ignores the next tap on the same jack / UNPATCH (Eugene 2026-12-07: could not re-patch LFO 1 after unpatching it).
-        const unsigned taps = tapSeq_.load();
-        const bool tapped = taps != lastTapSeq_; lastTapSeq_ = taps;
-        for (int q = 0; q < kNSideProxies; ++q)
-        {
-            const float v = get(proxies[q]);
-            const bool momentary = proxies[q] == kJackTap || proxies[q] == kUnpatch || proxies[q] == kRolePick || proxies[q] == kPickItem;
-            if (v != lastProxy_[q] || (momentary && tapped)) { lastProxy_[q] = v; notifyHostParameterChanged(proxies[q]); }
-        }
-        unsigned seq; { std::lock_guard<std::mutex> m(msgMu_); seq = msgSeq_; }
-        if (seq != lastSeq) { lastSeq = seq; psetq(kPatchMsg, getInt(kPatchMsg) ? 0.0f : 1.0f); notifyHostParameterChanged(kPatchMsg); }
-        const std::string info = infoText();
-        if (info != lastInfo)
-        {
-            lastInfo = info; { std::lock_guard<std::mutex> m(msgMu_); patchInfo_ = info; }
-            psetq(kPatchInfo, getInt(kPatchInfo) ? 0.0f : 1.0f); notifyHostParameterChanged(kPatchInfo);
-        }
+        for (int i = 0; i < nn; ++i) notifyHostParameterChanged(toNotify[i]);
     }
 
     // --- NOTE ENTRY and stage COPY / PASTE (worker) ------------------------------------
@@ -2271,15 +2300,34 @@ private:
         const std::string logPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-log.txt";
         const std::string cpuPath = mpc::pluginFolder().empty() ? std::string() : mpc::pluginFolder() + "/sixteen04-cpu.txt";
 #endif
-        std::vector<std::string> history;
-        unsigned evShown = 0;
+        // Log files (MPC only): appended every 5 s, started afresh on load and past 2 MB (review 2026-12-08: the
+        // whole file was rewritten every 500 ms - flash wear, and stalls on the worker that drives the LEDs)
+        struct LogFile
+        {
+            std::string path; std::vector<std::string> pending; long bytes = 0; bool fresh = true;
+            void flush(const std::string& header)
+            {
+                if (path.empty() || pending.empty()) return;
+                const bool restart = fresh || bytes > 2L * 1024 * 1024;
+                if (FILE* f = std::fopen(path.c_str(), restart ? "w" : "a"))
+                {
+                    if (restart) { bytes = 0; bytes += std::fprintf(f, "%s\n", header.c_str()); }
+                    for (const std::string& h : pending) bytes += std::fprintf(f, "%s\n", h.c_str());
+                    std::fclose(f); fresh = false;
+                }
+                pending.clear();
+            }
+        } evLog{ logPath }, cpuLog{ cpuPath };
+        unsigned evShown = 0; int logTicks = 0;
         struct { long long us = 0, blk = 0; int peak = 0, voices = 0, ticks = 0; } cpuWin;
-        std::vector<std::string> cpuHist;
         const auto started = std::chrono::steady_clock::now();
         auto lastDiag = clock::now();
         int pOut[kJacks], pIn[kJacks], pView[kJacks], pSrc[kJacks], pNote[1] = { -1 };
         for (int k = 0; k < kJacks; ++k) { pOut[k] = pIn[k] = pView[k] = -1; pSrc[k] = -2; }
         unsigned pSeq = ~0u; std::string pInfo = "?"; int noteStepShown = -1;
+        // The worker starts in the constructor, before the SDK has stored the host's callback (review 2026-12-08: a
+        // data race on host_ / effect_): it waits for the host's first prepare(), which comes after that.
+        while (!quit_.load() && !hostReady_.load()) std::this_thread::sleep_for(std::chrono::milliseconds(8));
         while (!quit_.load())
         {
             patchWorker(pOut, pIn, pView, pSrc, pNote, pSeq, pInfo);
@@ -2344,22 +2392,16 @@ private:
                 cpuWin.us += cu; cpuWin.blk += cb; cpuWin.peak = std::max(cpuWin.peak, cpk); cpuWin.voices = std::max(cpuWin.voices, cvo);
                 if (++cpuWin.ticks >= 10 && !cpuPath.empty() && cpuWin.blk > 0)
                 {
-                    char c[240];
                     const long long secs = (long long)std::chrono::duration_cast<std::chrono::seconds>(clock::now() - started).count();
-                    std::snprintf(c, sizeof c, "%6llds  %-22s %s  max %s/bus  voices %3d  avg %5.1f%%  peak %5.1f%%  block %d @%.0f  %s",
+                    char c[300];
+                    std::snprintf(c, sizeof c, "%6llds  %-22s %s  max %s/bus  voices %3d  avg %5.1f%%  peak %5.1f%%  block %d @%.0f  %s  midi %d sends, slowest %d us",
                                   secs, programName(currentProgram()), getInt(kQuality) ? "HQ " : "ECO", kVoiceCapNames[std::min(2, std::max(0, getInt(kMaxVoices)))],
                                   cpuWin.voices, 100.0 * (double)cpuWin.us / (double)cpuWin.blk, cpuWin.peak / 10.0,
-                                  (int)(dBlockUs_.load() * sr_ / 1e6 + 0.5), sr_, dPlaying_.load() ? "playing" : "stopped");
-                    cpuHist.push_back(c);
-                    while (cpuHist.size() > 720) cpuHist.erase(cpuHist.begin());     // an hour
-                    if (FILE* f = std::fopen(cpuPath.c_str(), "w"))
-                    {
-                        std::fprintf(f, "Sixteen04 %s CPU log: process() time / the block's real time, per 5 s. avg = mean, peak = worst block.\n"
-                                        "Preset = the last one chosen in the list (edits since are not shown). voices = stack voices sounding at the peak.\n",
-                                     kVersionText);
-                        for (const std::string& h : cpuHist) std::fprintf(f, "%s\n", h.c_str());
-                        std::fclose(f);
-                    }
+                                  (int)(dBlockUs_.load() * srLog_.load() / 1e6 + 0.5), srLog_.load(), dPlaying_.load() ? "playing" : "stopped",
+                                  midiSends_.exchange(0), midiMaxUs_.exchange(0));
+                    cpuLog.pending.push_back(c);
+                    cpuLog.flush(std::string("Sixteen04 ") + kVersionText + " CPU log: process() time / the block's real time, per 5 s. avg = mean, peak = worst block.\n"
+                                 "Preset = the last one chosen in the list (edits since are not shown). voices = stack voices sounding at the peak.");
                     cpuWin = {};
                 }
                 const int wmin = wGapMin_.exchange(1 << 30), wmax = wGapMax_.exchange(0), cmax = wCallMaxUs_.exchange(0);
@@ -2389,18 +2431,13 @@ private:
                         std::snprintf(b, sizeof b, " %c%d%s%d h%d", v.kind, v.note, v.kind == 'P' || v.kind == 'E' ? "v" : "", v.kind == 'P' || v.kind == 'E' ? v.vel : 0, v.held);
                         line += b;
                     }
-                    if (!line.empty()) history.push_back("  midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_));
+                    if (!line.empty() && !logPath.empty()) evLog.pending.push_back("  midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_.load()));
                 }
-                if (!logPath.empty())
+                if (!logPath.empty() && ++logTicks >= 10)     // a status line and the MIDI seen since, every 5 s
                 {
-                    history.push_back(std::string(x) + " | " + st);
-                    while (history.size() > 400) history.erase(history.begin());
-                    if (FILE* f = std::fopen(logPath.c_str(), "w"))
-                    {
-                        std::fprintf(f, "port: %s\n", port_.status().c_str());
-                        for (const std::string& h : history) std::fprintf(f, "%s\n", h.c_str());
-                        std::fclose(f);
-                    }
+                    logTicks = 0;
+                    evLog.pending.push_back(std::string(x) + " | " + st);
+                    evLog.flush("port: " + port_.status());
                 }
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
@@ -2409,10 +2446,14 @@ private:
 
     alsa::OutPort port_;
     std::thread worker_;
-    std::atomic<bool> quit_{ false }, stepReq_{ false }, resetReq_{ false };
+    std::atomic<bool> quit_{ false }, stepReq_{ false }, resetReq_{ false }, hostReady_{ false };
     std::atomic<int> phOut_[kStages] = {};
 
     float sr_ = 44100.0f;
+    std::atomic<float> srLog_{ 44100.0f };                   // sr_ for the worker's log (prepare() writes both)
+    // a running maximum / minimum shared by the audio thread and the worker's exchange(): no lost update
+    static void atomicMax(std::atomic<int>& a, int v) { int c = a.load(std::memory_order_relaxed); while (v > c && !a.compare_exchange_weak(c, v, std::memory_order_relaxed)) {} }
+    static void atomicMin(std::atomic<int>& a, int v) { int c = a.load(std::memory_order_relaxed); while (v < c && !a.compare_exchange_weak(c, v, std::memory_order_relaxed)) {} }
     Line lines_[kLines];
     sixteen04::LinePlan plan_ = {};
     int voiceOwner_[kBuses] = { kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner };
@@ -2424,7 +2465,7 @@ private:
     float lastVProxy_[kNProxy] = {};                             // VOICE stand-ins as the host last heard them (worker)
     std::atomic<unsigned> touched_{ 0u };                  // buses whose VOICE / STACK params moved (any thread)
     unsigned char held_[128] = {};                        // per key: note-ons minus note-offs (0 = up)
-    int heldCount_ = 0;
+    std::atomic<int> heldCount_{ 0 };                        // audio thread writes, the log reads
     struct Sent { int note = -1; int vel = -1; long long at = -1; long long when = -1; };   // at: -1 once used; when: sent
     unsigned char echoOffs_[128] = {};
     long long sentOffAt_[128] = { -1 };
@@ -2439,6 +2480,7 @@ private:
     long long lastCallUs_ = 0, lastStepUs_ = 0;
     unsigned sentHead_ = 0;
     long long frames_ = 0;
+    int noteFrame_ = 0;                                       // the block frame of the notes being sent (desktop CLAP timestamps)
     std::atomic<unsigned> dEchoes_{ 0 }, dPadIn_{ 0 }, dCuts_{ 0 };
     std::atomic<bool> dValid_{ false }, dPlaying_{ false }, dPpqValid_{ false };
     std::atomic<double> dHostPpq_{ 0.0 }, dBpm_{ 0.0 }, dOwnPpq_{ 0.0 };
@@ -2461,6 +2503,7 @@ private:
     double renderPpq_ = 0.0, barBeats_ = 4.0; bool renderPlaying_ = false;
     double segPpq_ = 0.0, segBlk_ = 0.0, cycleEnd_ = -1.0;       // this block's start and length in beats (playing)
     std::mutex patchMu_, msgMu_;
+    int tooLong_ = 0; std::string tooLongLast_;                  // say(): messages over kMsgMax (tests)
     int armed_ = -1;                                      // the picked jack waiting for its other end (0..127), -1 none
     std::string patchMsg_ = "Tap an OUT or an IN to patch.", patchInfo_;
     unsigned msgSeq_ = 1;
@@ -2481,6 +2524,7 @@ private:
     sixteen04::Drive drive_; sixteen04::Chorus chorus_; FxDelay delay_; FxReverb reverb_;
     // DSP load meter (0.3.0; Open MPC asks for CPU figures): process() time against the block's real time.
     int chunkVoices_ = 0;                                          // stack voices rendered in the last chunk
+    std::atomic<int> midiMaxUs_{ 0 }, midiSends_{ 0 };          // MIDI port sends: the slowest (us), how many (CPU log)
     std::atomic<long long> cpuUs_{ 0 }, cpuBlkUs_{ 0 }; std::atomic<int> cpuPeakPm_{ 0 }, cpuVoices_{ 0 };   // peak in 1/10 %
     void cpuDone(std::chrono::steady_clock::time_point t0, int n)
     {
@@ -2489,8 +2533,8 @@ private:
         if (blk <= 0) return;
         cpuUs_.fetch_add(us, std::memory_order_relaxed); cpuBlkUs_.fetch_add(blk, std::memory_order_relaxed);
         const int pm = (int)(us * 1000 / blk);
-        if (pm > cpuPeakPm_.load(std::memory_order_relaxed)) cpuPeakPm_.store(pm, std::memory_order_relaxed);
-        if (chunkVoices_ > cpuVoices_.load(std::memory_order_relaxed)) cpuVoices_.store(chunkVoices_, std::memory_order_relaxed);
+        atomicMax(cpuPeakPm_, pm);
+        atomicMax(cpuVoices_, chunkVoices_);
     }
     sixteen04::PingPong comb_; bool combWas_ = false;               // DELAY in FREE mode, and in ECO
     sixteen04::Reverb reverbEco_; int ecoFxWas_ = -1;              // REVERB in ECO (HQ builds: reverb_ is Surge's)

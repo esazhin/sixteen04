@@ -61,8 +61,8 @@ int main()
             for (int b = 0; b < 200; ++b) r.run({}, lag);
             CHECK(before > 2, "lag %d rel %d: never free-ran", lag, rel);
             CHECK(r.p.lines_[0].steps == after, "lag %d rel %d: still stepping %.1f s after the key was released (held %d)",
-                  lag, rel, 200 * 256 / 44100.0, r.p.heldCount_);
-            CHECK(r.p.heldCount_ == 0, "lag %d rel %d: %d keys still held", lag, rel, r.p.heldCount_);
+                  lag, rel, 200 * 256 / 44100.0, r.p.heldCount_.load());
+            CHECK(r.p.heldCount_ == 0, "lag %d rel %d: %d keys still held", lag, rel, r.p.heldCount_.load());
         }
     // MPC PLAYING: after the key is released, Gate must go silent (no new notes), whatever the echo delay / pad velocity
     for (int lag : { 0, 2, 6, 20, 60 })
@@ -81,7 +81,7 @@ int main()
                 released = true;
                 for (int b = 0; b < 300; ++b) r.run({}, lag);
                 CHECK(notesAfter == 0, "PLAYING lag %d vel %d rel %d: %d notes after release (held %d, C3 count %d, echoOffs %d)",
-                      lag, vel, rel, notesAfter, r.p.heldCount_, r.p.held_[60], r.p.echoOffs_[60]);
+                      lag, vel, rel, notesAfter, r.p.heldCount_.load(), r.p.held_[60], r.p.echoOffs_[60]);
             }
     {   // no echo at all (track input = pads only): Gate still starts on a press and stops on release
         ++cases; Rig r; r.p.noteTap_ = nullptr;

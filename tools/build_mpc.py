@@ -39,7 +39,8 @@ def main():
     inc = [os.path.join(ROOT, "desktop"), simde_root()] + [os.path.join(EXT, d, "include") for d in
            ("sst-basic-blocks", "sst-filters", "sst-waveshapers", "sst-effects")]
     build.COMMON_FLAGS[:] = [f if f != "-std=c++17" else "-std=c++20" for f in build.COMMON_FLAGS] + \
-        ["-I" + d for d in inc] + ["-DSIXTEEN04_HQ=1", "-DFMT_HEADER_ONLY=1", "-Wno-unused-parameter", "-Wno-deprecated-enum-enum-conversion"]
+        ["-I" + d for d in inc] + ["-fno-math-errno", "-fno-trapping-math",    # sqrtf etc. inline (review 2026-12-08: libm calls via the PLT)
+         "-DSIXTEEN04_HQ=1", "-DFMT_HEADER_ONLY=1", "-Wno-unused-parameter", "-Wno-deprecated-enum-enum-conversion"]
     os.chdir(os.path.join(ROOT, "sdk"))
     return build.main([os.path.join(ROOT, "plugins", "Sixteen04")] + sys.argv[1:])
 

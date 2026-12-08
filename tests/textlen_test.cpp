@@ -41,6 +41,7 @@ int main()
         p.setProgram(pr);
         for (int i = 0; i < p.numParams(); ++i) chk(p.displayText(i), p.param(i).name.c_str());
     }
+    if (p.tooLong_) { ++fails; std::printf("FAIL %d help messages were cut to 31 characters, e.g. \"%s\"\n", p.tooLong_, p.tooLongLast_.c_str()); }
     std::printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails ? 1 : 0;
 }

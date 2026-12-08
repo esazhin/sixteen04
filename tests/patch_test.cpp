@@ -195,7 +195,15 @@ int main()
         CHECK(std::fabs(mean(3, 0.5f)) < 0.02, "square 50 %%: no DC");
         CHECK(std::fabs(mean(3, 0.25f) + 0.5) < 0.03, "square at 25 %% width: mean -0.5 (%.3f)", mean(3, 0.25f));
         CHECK(std::fabs(mean(4, 0.5f) + 0.5) < 0.03, "pulse at SHAPE 50 %% = the old 25 %% pulse");
-        CHECK(std::fabs(mean(2, 0.5f)) < 0.02 && std::fabs(mean(2, 0.9f)) > 0.2, "saw: plain at 50 %%, bent above");
+        CHECK(std::fabs(mean(2, 0.5f)) < 0.02, "saw at 50 %%: no DC");
+        for (float sh : { 0.0f, 0.1f, 0.9f, 1.0f })            // bent: no DC either (review 2026-12-08: up to +-0.6)
+            CHECK(std::fabs(mean(2, sh)) < 0.02, "bent saw at %.0f %%: no DC (%.3f)", sh * 100.0f, mean(2, sh));
+        {   // ... but a different shape: the bent wave moves away from the plain ramp
+            sixteen04::ShapeOsc a, b; a.setSampleRate(44100.0); b.setSampleRate(44100.0); a.setFrequency(100.0f); b.setFrequency(100.0f);
+            a.set(2, 0.5f); b.set(2, 0.9f); a.resetPhase(0.0f); b.resetPhase(0.0f);
+            double d = 0; for (int i = 0; i < 441; ++i) { const float x = a.process() - b.process(); d += x * x; }
+            CHECK(std::sqrt(d / 441.0) > 0.1, "saw: bent above 50 %% (rms difference %.3f)", std::sqrt(d / 441.0));
+        }
         CHECK(std::fabs(mean(1, 0.5f)) < 0.02 && std::fabs(mean(1, 0.1f)) < 0.02, "triangle skew keeps no DC");
         o.set(0, 1.0f); float mx = 0; for (int i = 0; i < 4410; ++i) mx = std::max(mx, std::fabs(o.process()));
         CHECK(mx <= 1.0001f, "folded sine stays within -1..1");
