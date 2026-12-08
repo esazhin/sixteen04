@@ -62,6 +62,8 @@ P_NOTESTEP, P_COPY0 = P_NOTEIN0 + 4, P_NOTEIN0 + 5
 P_PASTE0, P_COPYSTATE0 = P_COPY0 + 8, P_COPY0 + 16
 P_CELLVIEW0 = P_COPYSTATE0 + 8    # OUT matrix square per stage * 8 + bus: line-3 bus + 2 * (0 / played / shared)
 P_DLSYNC, P_DLFREE = P_CELLVIEW0 + 64, P_CELLVIEW0 + 65   # DELAY SYNC / FREE and FREE TIME (0.3.0)
+P_FOLLOWFB, P_QUALITY, P_MAXV = P_CELLVIEW0 + 66, P_CELLVIEW0 + 67, P_CELLVIEW0 + 68   # FOLLOW MODE, ECO/HQ, MAX VOICES (0.3.0)
+if not DESKTOP: P_FMODEL0 = P_CELLVIEW0 + 69   # the MPC's FILTER MODEL per bus (0.3.0: HQ on the MPC; the desktop's sits before ANALOG)
 NUM_PARAMS = 1252
 # A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
 # In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
@@ -368,17 +370,16 @@ def hslider_slot(w=108, h=36, track="hslider_track.png", thumb="hslider_thumb.pn
                                             action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])
 
 VALUE_BOXES = {"vbBus": ("stagebus_l.png", 8, 48, 34), "vbOutModeS": ("outmode_strip.png", 2, 130, 34), "vbBase": ("base_strip.png", 61, 108, 36), "vbPBase": ("pbase_strip.png", 73, 108, 36),
-               "vbDiv": ("div_strip.png", 8, 108, 36), "vbSlen": ("slen_strip.png", 8, 76, 24),
+               "vbDiv": ("div_strip.png", len(DIVS), 108, 36), "vbSlen": ("slen_strip.png", len(DIVS), 76, 24),
                "vbVoices": ("voices_strip.png", 8, 108, 36), "vbInterval": ("interval_strip.png", 13, 108, 36),
                "vbBlendWave": ("blendwave_strip.png", 6, 108, 36), "vbLfoShape": ("lfoshape_strip.png", 6, 108, 36),
                "vbLfoSync": ("lfosync_strip.png", 11, 108, 36)}
 VALUE_BOXES.update({"vbOnOffW": ("set_onoff.png", 2, 260, 48), "vbFollowW": ("set_follow.png", 3, 260, 48),
                     "vbPadBusW": ("set_padbus.png", 9, 260, 48), "vbLoopW": ("set_loop.png", 2, 260, 48),
-                    "vbOutModeW": ("set_outmode.png", 2, 260, 48), "vbDivW": ("set_div.png", 8, 260, 48),
+                    "vbOutModeW": ("set_outmode.png", 2, 260, 48), "vbDivW": ("set_div.png", len(DIVS), 260, 48),
                     "vbQuantW": ("set_quant.png", 3, 260, 48), "vbKeyW": ("set_key.png", 61, 260, 48)})   # the SET page
-if DESKTOP:
-    VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 108, 36)
-    VALUE_BOXES["vbVoices"] = ("voices16_strip.png", 16, 108, 36)      # the desktop stacks up to 16 voices
+VALUE_BOXES["vbFModel"] = ("fmodel_strip.png", len(FMODELS), 108, 36)      # both builds since 0.3.0 (HQ)
+VALUE_BOXES["vbVoices"] = ("voices16_strip.png", 16, 108, 36)              # 16 voices per bus (HQ; ECO plays at most 8)
 
 def value_box(img, frames, w, h):
     """A value box: shows the value (film strip), tap / Enter opens the MPC's KNOB pop-up (works for plugins; the
@@ -591,27 +592,216 @@ def make_set_background(path):
            font=font(12, bold=False), fill=GREY)
     im.save(path)
 
+# ---- the 1601 kit (Eugene 2026-12-07: "much cleaner and more in line with the main panel - keep this theme going"):
+# lit sliding switches like the SEQ top row, LED lamps, LED read-out windows and short LED-cap faders, used on SET, OUT,
+# PATCH and the VOICE side panel. Every piece is a widget the Live III draws reliably: film-strip Images bound to a
+# parameter, an invisible slider for the switch touch, Buttons for lamps, the value-box pattern for LED windows.
+LED_RED, LED_AMBER, LED_GREEN, LED_BLUE = (255, 64, 40), (255, 176, 32), (86, 240, 106), (90, 160, 255)
+DIM = (120, 116, 110)
+SWK_W, SWK_H = 116, 60            # a switch: 40 px slot + its position names, 3 positions on 60 px (as the SEQ top row)
+SWK_Y = [6, 22, 38]               # knob top per position, top to bottom
+
+def make_kit_switch(path, labels, colour):
+    """Film strip, frame v = value v. labels in value order; the highest value sits at the TOP (the slider's top end).
+    Two positions use the top and bottom places. The lit position's name is white, the others dim."""
+    n = len(labels)
+    slots = [2 - v for v in range(3)] if n == 3 else [2, 0]
+    strip = Image.new("RGBA", (SWK_W, SWK_H * n), (0, 0, 0, 0))
+    for f in range(n):
+        fr = Image.new("RGBA", (SWK_W, SWK_H), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
+        d.rounded_rectangle([12, 0, 28, SWK_H - 1], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
+        for v in range(n):
+            y = SWK_Y[slots[v]]
+            d.text((40, y), labels[v], font=font(12), fill=(WHITE if v == f else DIM) + (255,))
+        y = SWK_Y[slots[f]]
+        knob = Image.new("RGBA", (SWK_W, SWK_H), (0, 0, 0, 0)); kd = ImageDraw.Draw(knob)
+        kd.rounded_rectangle([13, y, 27, y + 15], 2, fill=colour + (255,), outline=(255, 255, 255, 200))
+        kd.rounded_rectangle([17, y + 4, 23, y + 11], 1, fill=(255, 255, 240, 255))
+        fr = Image.alpha_composite(fr, glow(knob, colour, 4))
+        strip.paste(fr, (0, f * SWK_H))
+    strip.save(path)
+
+def kit_switch(kids, name, p, x, y, img, n, hide=None):
+    """x, y = the switch's top left. The picture follows the value; an invisible slider over it takes taps (jump to the
+    position touched, names included) and drags, and holds the focus for the main encoder."""
+    kids.append(entry(f"{name} art", "Image", image(img, n, f"Parameter {p}"), (x, y, SWK_W, SWK_H), hide=hide))
+    kids.append(tap_switch(name, p, (x, y, SWK_W, SWK_H), hide))
+
+def make_lamp(o, key, w, h, label, colour, square=False, fs=12):
+    """A lamp button: lamp at the left, its name beside it (white when lit). key_on.png / key_off.png."""
+    for on in (True, False):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        r = min(9, h // 2 - 4); cx, cy = 6 + r, h // 2
+        lamp = Image.new("RGBA", (w, h), (0, 0, 0, 0)); ld = ImageDraw.Draw(lamp)
+        box = [cx - r, cy - r, cx + r, cy + r]
+        shape = (lambda b, **k: ld.rounded_rectangle(b, 3, **k)) if square else ld.ellipse
+        if on:
+            shape(box, fill=colour + (255,), outline=(255, 255, 255, 220))
+            ld.ellipse([cx - 3, cy - 4, cx + 1, cy], fill=(255, 250, 235, 255))
+            lamp = glow(lamp, colour, 5)
+        else:
+            shape(box, fill=(48, 26, 22, 255), outline=(100, 64, 54, 255))
+        im = Image.alpha_composite(im, lamp); d = ImageDraw.Draw(im)
+        if label: d.text((cx + r + 8, cy - fs * 0.62), label, font=font(fs), fill=(WHITE if on else DIM) + (255,))
+        im.save(o(f"{key}_{'on' if on else 'off'}.png"))
+
+def lamp(kids, name, p, x, y, w, h, key, bid=1, n=1):
+    kids.append(button(name, p, bid, n, key, (x, y, w, h)))
+
+def led_window_strip(path, labels, w, h, fs, colour):
+    """An LED read-out window: dark glass, the value lit in `colour`, small arrows = encoder / drag."""
+    strip = Image.new("RGBA", (w, h * len(labels)), (0, 0, 0, 0))
+    for k, t in enumerate(labels):
+        fr = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
+        d.rounded_rectangle([0, 0, w - 1, h - 1], 4, fill=(10, 6, 6, 255), outline=(78, 74, 70, 255), width=2)
+        txt = Image.new("RGBA", (w, h), (0, 0, 0, 0)); td = ImageDraw.Draw(txt)
+        text_c(td, ((w - 14) / 2, (h - fs) / 2 - 4), t, font(fs), colour + (255,))
+        fr = Image.alpha_composite(fr, glow(txt, colour, 3))
+        d = ImageDraw.Draw(fr)
+        ax, my = w - 11, h / 2
+        d.polygon([(ax - 4, my - 3), (ax + 4, my - 3), (ax, my - 8)], fill=ORANGE + (255,))
+        d.polygon([(ax - 4, my + 3), (ax + 4, my + 3), (ax, my + 8)], fill=ORANGE + (255,))
+        strip.paste(fr, (0, h * k))
+    strip.save(path)
+
+def led_hslider_art(o):
+    """VOICE / OUT horizontal faders: a dark slot with ticks and an LED cap lying on its side."""
+    im = Image.new("RGBA", (108, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    d.rectangle([8, 15, 99, 20], fill=(0, 0, 0, 255), outline=(70, 70, 70, 255))
+    for j in range(11):
+        x = 10 + j * 8.8; h = 6 if j % 5 == 0 else 3
+        d.line([x, 30 - h, x, 30], fill=(120, 116, 110, 255))
+    im.save(o("hsl_led_track.png"))
+    for gi, col in enumerate(GROUP_COLOURS):
+        cap = Image.new("RGBA", (22, 34), (0, 0, 0, 0)); d = ImageDraw.Draw(cap)
+        d.rounded_rectangle([3, 3, 18, 30], 3, fill=col + (255,), outline=(255, 255, 255, 200))
+        d.rounded_rectangle([8, 9, 13, 24], 1, fill=(255, 250, 235, 255))
+        glow(cap, col, 3).save(o(f"hsl_led_thumb{gi}.png"))
+
+SETF_H = 270                      # SET faders: slider height (the cap travels this minus its own height)
+def led_fader_short(gi, h=SETF_H):
+    inner = [entry("fader", "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical",
+                                        "thumbImage": f"cap_led{gi}.png", "thumbTrackVisible": False,
+                                        "revealedImage": "", "handleName": "Data"}, (0, 0, VF_W, h))]
+    return component(inner, [action("Mouse Down", "Q-Link", "Data"), action("Double Click", "Show Overlay", "Data", "knob overlay"),
+                              action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])
+
+def draw_fader_slot(d, x, y0, h):
+    """the slot + ticks of a vertical LED-cap fader whose slider spans y0 .. y0 + h"""
+    top, bot = y0 + CAP_H // 2 + 8, y0 + h - CAP_H // 2 - 8
+    d.rectangle([x - 3, y0 + 8, x + 3, y0 + h - 8], fill=(0, 0, 0), outline=(60, 60, 60))
+    for j in range(11):
+        y = bot - j * (bot - top) / 10.0; w = 18 if j % 5 == 0 else 11
+        d.line([x - w, y, x - 7, y], fill=(150, 145, 138)); d.line([x + 7, y, x + w, y], fill=(150, 145, 138))
+
+def panel_bg(title):
+    im = Image.new("RGB", (1280, 628), PANEL); d = ImageDraw.Draw(im)
+    d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
+    d.text((24, 12), "Sixteen04", font=font(30, serif=True), fill=ORANGE)
+    d.text((182, 24), title, font=font(11), fill=(200, 196, 188))
+    return im, d
+
+def section_box(d, x0, y0, x1, y1, name, col):
+    d.rounded_rectangle([x0, y0, x1, y1], 6, outline=col, width=1)
+    if name: text_c(d, ((x0 + x1) / 2, y0 + 6), name, font(13), col)
+
+# ---- SET in the 1601 look: four sections of four (= the four Q-Link rows) + ENGINE / STATUS underneath ----------
+SET_Y0, SET_Y1 = 56, 432                  # the four sections
+SETF_Y = 118                              # faders: slider top
+SET_SECT = [("OUTPUT", LED_GREEN, 24, 318), ("PLAY", LED_RED, 330, 624), ("NOTES", LED_AMBER, 636, 930), ("DYNAMICS", LED_BLUE, 942, 1256)]
+SET_GI = {LED_AMBER: 0, LED_RED: 1, LED_GREEN: 2, LED_BLUE: 3}
+SET_ROWS_Y = [104, 212, 320]              # switch / window rows (name 16 above)
+# (kind, param, name, section, x offset, row or None, extra): kinds fader / switch / window
+SET_ITEMS = [
+    ("fader", P_VOLUME, "VOLUME", 0, 54, None, None), ("switch", P_VOICE, "VOICE", 0, 132, 0, "kit_voice"),
+    ("switch", P_PORT, "MIDI OUT", 0, 132, 1, "kit_port"), ("switch", P_OUTMODE, "OUTPUTS", 0, 132, 2, "kit_outmode"),
+    ("switch", P_FOLLOW, "FOLLOW", 1, 22, 0, "kit_follow"), ("switch", P_FOLLOWFB, "FOLLOW MODE", 1, 22, 1, "kit_followfb"),
+    ("switch", P_LOOP, "LOOP SYNC", 1, 22, 2, "kit_loop"), ("window", P_DIV, "STEP LENGTH", 1, 156, 0, "kit_div"),
+    ("window", P_BASE, "FOLLOW KEY", 2, 128, 0, "kit_key"), ("switch", P_QUANT, "QUANTIZE", 2, 136, 1, "kit_quant"),
+    ("fader", P_GATE, "GATE", 2, 54, None, None), ("window", P_PADBUS, "PAD BUS", 2, 128, 2, "kit_padbus"),
+    ("fader", P_VEL, "VELOCITY", 3, 62, None, None), ("fader", P_ACCENT, "ACCENT VEL", 3, 157, None, None),
+    ("fader", P_HUM, "HUMANIZE", 3, 252, None, None)]
+SET_WIN = (128, 44)                       # LED window size
+SET_ENGINE = (24, 444, 1256, 590)
+SET_QL = [[P_VOLUME, P_VOICE, P_PORT, P_OUTMODE], [P_FOLLOW, P_FOLLOWFB, P_LOOP, P_DIV],
+          [P_GATE, P_BASE, P_QUANT, P_PADBUS], [P_VEL, P_ACCENT, P_HUM, None]]
+
+def set_item_xy(sec, dx, row):
+    x0 = SET_SECT[sec][2]
+    return x0 + dx, (SET_ROWS_Y[row] if row is not None else SETF_Y)
+
+def make_set_kit_images(o):
+    im, d = panel_bg("SET  -  SETUP")
+    for name, col, x0, x1 in SET_SECT: section_box(d, x0, SET_Y0, x1, SET_Y1, name, col)
+    for kind, p, name, sec, dx, row, _img in SET_ITEMS:
+        x, y = set_item_xy(sec, dx, row)
+        if kind == "fader":
+            draw_fader_slot(d, x, y, SETF_H); text_c(d, (x, y - 20), name, font(11), WHITE)
+        elif kind == "switch":
+            d.text((x + 6, y - 18), name, font=font(11), fill=WHITE)
+        else:
+            d.text((x, y - 18), name, font=font(11), fill=WHITE)
+    section_box(d, *SET_ENGINE, "", GREY)
+    d.text((40, 450), "ENGINE", font=font(12), fill=GREY)
+    d.text((40, 474), "QUALITY", font=font(11), fill=WHITE); d.text((170, 474), "MAX VOICES / BUS", font=font(11), fill=WHITE)
+    warn = ["HQ: Surge filter models + delay / reverb,", "16 voices per bus. Heavy on the MPC:", "watch CPU in STATUS. ECO plays 8 at most."]
+    for k, t in enumerate(warn): d.text((330, 494 + 16 * k), t, font=font(11, bold=False), fill=(255, 130, 100))
+    d.text((640, 450), "STATUS", font=font(12), fill=GREY)
+    for k in range(2): d.rounded_rectangle([640, 474 + 54 * k, 1240, 518 + 54 * k], 4, fill=(10, 6, 6), outline=(78, 74, 70), width=2)
+    d.text((24, 598), "Switches: tap a position or drag.  LED windows: tap, then turn the main encoder.  Q-Links: one section per row.",
+           font=font(12, bold=False), fill=GREY)
+    im.save(o("bg_set.png"))
+    make_kit_switch(o("kit_voice.png"), ["OFF", "ON"], LED_GREEN)
+    make_kit_switch(o("kit_port.png"), ["OFF", "ON"], LED_GREEN)
+    make_kit_switch(o("kit_outmode.png"), ["MIX", "SEPARATE"], LED_GREEN)
+    make_kit_switch(o("kit_follow.png"), ["OFF", "HOLD", "GATE"], LED_RED)
+    make_kit_switch(o("kit_followfb.png"), ["NORMAL", "FEEDBACK"], LED_RED)
+    make_kit_switch(o("kit_loop.png"), ["FREE", "RESTART"], LED_RED)
+    make_kit_switch(o("kit_quant.png"), ["FREE", "1 OCT", "2 OCT"], LED_AMBER)
+    make_kit_switch(o("kit_quality.png"), ["ECO", "HQ"], (255, 120, 90))
+    make_kit_switch(o("kit_maxv.png"), ["4", "8", "16"], (255, 120, 90))
+    led_window_strip(o("kit_div.png"), DIVS, *SET_WIN, 22, LED_RED)
+    led_window_strip(o("kit_key.png"), [note_name(n) for n in range(24, 85)], *SET_WIN, 22, LED_AMBER)
+    led_window_strip(o("kit_padbus.png"), ["BUS %d" % n for n in range(1, 9)] + ["EDIT"], *SET_WIN, 20, LED_AMBER)
+
 def set_tab(local_defs):
-    local_defs.append({"key": "hsliderSlotW", "value": hslider_slot(SET_W, SET_H, "hslider_track_w.png", "hslider_thumb_w.png")})
+    for gi in range(len(GROUP_COLOURS)): local_defs.append({"key": f"ledFaderS{gi}", "value": led_fader_short(gi)})
+    for key, frames in (("kit_div", len(DIVS)), ("kit_key", 61), ("kit_padbus", 9)):
+        local_defs.append({"key": "vb_" + key, "value": value_box(key + ".png", frames, *SET_WIN)})
     kids = [entry("background", "Image", image("bg_set.png"), (0, 0, 1280, 628))]
-    for r, row in enumerate(SET_GRID):
-        for c, p in enumerate(row):
-            x, y = set_cell(c, r)
-            if p in SET_DISPLAY:
-                kids.append(entry(f"set {p}", "Label", {"version": 1, "textStyle": text_style(19, "ffffffff", "SemiBold", "left verticallyCentred"),
-                                                         "type": "Value", "handleName": f"WithPrefix[]/Parameter {p}"}, (x + 12, y, SET_W - 20, SET_H)))
-            elif p in SET_SLIDERS:
-                kids.append(entry(f"set {p}", "hsliderSlotW", {"version": 1, "handleName": "Data"}, (x, y, SET_W, SET_H), focus="Yes",
-                                  remap=[{"key": "Data", "value": f"Parameter {p}"}]))
-                kids.append(entry(f"readout {p}", "Label", {"version": 1, "textStyle": text_style(19, "ffffffff", "SemiBold", "right verticallyCentred"),
-                                                            "type": "Value", "handleName": f"WithPrefix[]/Parameter {p}"}, (x + SET_W - 120, SET_ROW[r] - 4, 120, 20)))
-            else:
-                vbox(kids, f"set {p}", SET_BOXES[p], p, (x, y, SET_W, SET_H))
-    # Q-Link frames: 10 px round each row's controls (rows 1-3 include the value read-outs above their sliders)
-    x0, x1 = SET_X[0] + 8, SET_X[3] + 18 + SET_W + 10
-    qlb = [f"{x0} {SET_ROW[r] - 14} {x1 - x0} {SET_H + 44}" if r < 3 else f"{x0} {SET_ROW[r] + 10} {x1 - x0} {SET_H + 20}" for r in range(4)]
+    for kind, p, name, sec, dx, row, img in SET_ITEMS:
+        x, y = set_item_xy(sec, dx, row)
+        if kind == "fader":
+            gi = SET_GI[SET_SECT[sec][1]]
+            kids.append(entry(f"set {name}", f"ledFaderS{gi}", {"version": 1, "handleName": "Data"}, (x - VF_W / 2, y, VF_W, SETF_H), focus="Yes",
+                              remap=[{"key": "Data", "value": f"Parameter {p}"}]))
+            kids.append(entry(f"value {name}", "Label", {"version": 1, "textStyle": text_style(13, "ffcfcac0", "Regular"), "type": "Value",
+                                                         "handleName": f"WithPrefix[]/Parameter {p}"}, (x - 40, y + SETF_H + 4, 80, 20)))
+        elif kind == "switch":
+            kit_switch(kids, f"set {name}", p, x, y, img + ".png", 3 if p in (P_FOLLOW, P_QUANT) else 2)
+        else:
+            vbox(kids, f"set {name}", "vb_" + img, p, (x, y, *SET_WIN))
+    kit_switch(kids, "set QUALITY", P_QUALITY, 40, 492, "kit_quality.png", 2)
+    kit_switch(kids, "set MAX VOICES", P_MAXV, 170, 492, "kit_maxv.png", 3)
+    for k in range(2):
+        kids.append(entry(f"status {k}", "Label", {"version": 1, "textStyle": text_style(16, "ffff6a4a", "SemiBold", "left verticallyCentred"),
+                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_DIAG + k}"}, (652, 476 + 54 * k, 580, 40)))
+    def rect_of(p):                                   # a control and its read-out
+        for kind, q, _nm, sec, dx, row, _img in SET_ITEMS:
+            if q != p: continue
+            x, y = set_item_xy(sec, dx, row)
+            if kind == "fader": return [(x - VF_W / 2, y, VF_W, SETF_H), (x - 40, y + SETF_H + 4, 80, 20)]
+            if kind == "switch": return [(x, y, SWK_W, SWK_H)]
+            return [(x, y, *SET_WIN)]
+    qlb = []
+    for row in SET_QL:                                # 10 px round the controls of each knob row (one section)
+        rs = [r for p in row if p is not None for r in rect_of(p)]
+        x0, y0 = min(r[0] for r in rs) - 10, min(r[1] for r in rs) - 10
+        x1, y1 = max(r[0] + r[2] for r in rs) + 10, max(r[1] + r[3] for r in rs) + 10
+        qlb.append(f"{round(x0)} {round(y0)} {round(x1 - x0)} {round(y1 - y0)}")
     return {"version": 1, "tabName": "SET", "fnKeyIndex": 3, "fnKeySubIndex": 0,
             "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": qlb}
+
 
 # ---- OUT (Eugene 2026-12-07: the mock-up's OUT page + routing): where every part goes ---------------------------
 # Three sections whose rows line up: STAGES -> BUSES (a stage's line 3 bus; lines 1 / 2 always play buses 1 / 2),
@@ -641,46 +831,51 @@ def make_out_images(o):
     for b in range(8):
         y = out_row_y(b)
         d.text((OUT_B[0] + 10, y + 8), f"BUS {b + 1}", font=font(16), fill=WHITE)
-        d.text((OUT_B[1] - 48, y + 4), "MIDI", font=font(9, bold=False), fill=GREY)
-        d.text((OUT_B[1] - 48, y + 16), f"CH {b + 1}", font=font(14), fill=(200, 196, 188))
+        d.rounded_rectangle([OUT_B[1] - 56, y + 4, OUT_B[1] - 10, y + 38], 4, fill=(10, 6, 6), outline=(78, 74, 70), width=2)
+        text_c(d, (OUT_B[1] - 33, y + 10), str(b + 1), font(18), (86, 240, 106))
     hx = OUT_B[0] + 80
     d.text((hx, 110), "VOICE", font=font(11), fill=GREY); d.text((hx + 84, 110), "LEVEL", font=font(11), fill=GREY)
+    d.text((OUT_B[1] - 60, 110), "MIDI CH", font=font(11), fill=GREY)
     for pg in range(PAGES):
         y = out_row_y(2 * pg)
         d.text((OUT_C[0] + 12, y + 2), f"PAGE {pg + 1}", font=font(16), fill=WHITE)
-        d.text((OUT_C[0] + 12, y + OUT_ROWH + 12), "PLAYS", font=font(11), fill=GREY)
-    d.text((OUT_C[0] + 100, 110), "BASE NOTE", font=font(11), fill=GREY); d.text((OUT_C[0] + 214, 110), "FOLLOW", font=font(11), fill=GREY)
-    # globals, above the sections
-    for x, t in ((560, "OUTPUTS"), (780, "MIDI OUT"), (960, "VOICES")):
-        d.text((x, 56), t, font=font(11), fill=ORANGE)
-    notes = [("Tap a square: the bus of the stage's line 3 (lines 1 / 2 play buses 1 / 2).  Filled = that bus;  outlined = its notes play there;  red = shared with another part.", GREY),
+    d.text((OUT_C[0] + 100, 110), "BASE NOTE", font=font(11), fill=GREY)
+    d.text((560, 56), "OUTPUTS", font=font(11), fill=ORANGE)
+    notes = [("Tap a lamp: the bus of the stage's line 3 (lines 1 / 2 play buses 1 / 2).  Lit = that bus;  half lit = its notes play there;  red = shared with another part.", GREY),
              ("SET > OUTPUTS SEPARATE: bus n plays on output pair n.   VOICE off: MIDI only.", GREY)]
     for j, (t, col) in enumerate(notes):
         d.text((24, 595 + 11 * j), t, font=font(10, bold=False), fill=col)
     im.save(o("bg_out.png"))
     AMBER, RED = (255, 176, 32), (230, 40, 30)
-    for b in range(8):      # matrix squares, 6 frames: sel (the stage's line-3 bus) + 2 * use (0 silent, 1 played, 2 shared)
-        st_ = Image.new("RGBA", (OUT_CELL_W, 42 * 6), (0, 0, 0, 0)); d = ImageDraw.Draw(st_)
+    for b in range(8):      # matrix lamps (1601 look, square, Eugene 2026-12-07), 6 frames: sel (the stage's line-3 bus)
+        st_ = Image.new("RGBA", (OUT_CELL_W, 42 * 6), (0, 0, 0, 0))   # + 2 * use (0 silent, 1 played, 2 shared)
         for f in range(6):
             sel, use = f % 2, f // 2
-            y = 42 * f
-            fill = (RED if use == 2 else ORANGE) if sel else (30, 29, 30)
-            line = (255, 255, 255) if sel else (AMBER if use == 1 else RED if use == 2 else (80, 78, 76))
-            d.rounded_rectangle([0, y, OUT_CELL_W - 1, y + 41], 5, fill=fill + (255,), outline=line + (255,), width=3 if (sel or use) else 1)
-            tc = (255, 255, 255) if sel else (AMBER if use == 1 else RED if use == 2 else (110, 106, 100))
-            text_c(d, (OUT_CELL_W / 2, y + 11), str(b + 1), font(16), tc + (255,))
+            fr = Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)); lam = Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)); ld = ImageDraw.Draw(lam)
+            box = [OUT_CELL_W / 2 - 15, 6, OUT_CELL_W / 2 + 15, 36]
+            if sel:
+                col = RED if use == 2 else ORANGE
+                ld.rounded_rectangle(box, 4, fill=col + (255,), outline=(255, 255, 255, 230))
+                lam = glow(lam, col, 5); tc = (255, 252, 244)
+            elif use:
+                col = AMBER if use == 1 else RED         # its notes play there (or shared): half lit
+                ld.rounded_rectangle(box, 4, fill=tuple(c // 3 for c in col) + (255,), outline=col + (255,), width=2)
+                lam = glow(lam, col, 3); tc = col
+            else:
+                ld.rounded_rectangle(box, 4, fill=(48, 26, 22, 255), outline=(100, 64, 54, 255)); tc = (130, 90, 80)
+            fr = Image.alpha_composite(fr, lam)
+            text_c(ImageDraw.Draw(fr), (OUT_CELL_W / 2, 12), str(b + 1), font(14), tc + (255,))
+            st_.paste(fr, (0, 42 * f))
         st_.save(o(f"ocell{b}.png"))
     Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_on.png")); Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_off.png"))
-    make_button(o("omute_on.png"), 58, 42, "MUTE", True, colour=(225, 40, 30), fs=13); make_button(o("omute_off.png"), 58, 42, "MUTE", False, fs=13)
-    make_button(o("ovoice_on.png"), 74, 40, "VOICE", True, colour=(86, 200, 90), fs=14); make_button(o("ovoice_off.png"), 74, 40, "MIDI ONLY", False, fs=11)
-    make_button(o("olock_on.png"), 104, 36, "LOCKED", True, fs=13); make_button(o("olock_off.png"), 104, 36, "LOCK", False, fs=13)
-    make_button(o("ouse_on.png"), 54, 36, "IN USE", True, fs=11); make_button(o("ouse_off.png"), 54, 36, "UNUSED", False, fs=11)
-    make_button(o("opmute_on.png"), 50, 36, "MUTED", True, colour=(225, 40, 30), fs=11); make_button(o("opmute_off.png"), 50, 36, "MUTE", False, fs=11)
-    for k, t in enumerate(("CHAIN", "LANE")):
-        make_button(o(f"oplane{k}_on.png"), 52, 36, t, True, colour=ORANGE if k == 0 else BLUE, fs=12)
-        make_button(o(f"oplane{k}_off.png"), 52, 36, t, False, fs=12)
-    make_button(o("oport_on.png"), 90, 34, "ON", True, fs=14); make_button(o("oport_off.png"), 90, 34, "OFF", False, fs=14)
-    make_button(o("ovoices_on.png"), 90, 34, "ON", True, fs=14); make_button(o("ovoices_off.png"), 90, 34, "OFF", False, fs=14)
+    make_lamp(o, "omute", 58, 42, "", (230, 40, 30), square=True)
+    make_lamp(o, "ovoice", 74, 40, "VOICE", (86, 240, 106), fs=11)
+    make_lamp(o, "olock", 80, 36, "LOCK", (255, 176, 32), fs=12)
+    make_lamp(o, "ouse", 62, 36, "USE", (86, 240, 106), fs=11)
+    make_lamp(o, "opmute", 70, 36, "MUTE", (230, 40, 30), fs=11)
+    make_kit_switch(o("kit_lane.png"), ["CHAIN", "LANE"], (90, 160, 255))
+    make_lamp(o, "oport", 110, 34, "MIDI OUT", (86, 240, 106), fs=12)
+    make_lamp(o, "ovoices", 100, 34, "VOICES", (86, 240, 106), fs=12)
     def strip(path, labels, w, h, fs):
         st = Image.new("RGBA", (w, h * len(labels)), (0, 0, 0, 0)); d = ImageDraw.Draw(st)
         for k, t in enumerate(labels):
@@ -691,9 +886,12 @@ def make_out_images(o):
             d.polygon([(ax - 4, my - 3), (ax + 4, my - 3), (ax, my - 8)], fill=ORANGE + (255,))
             d.polygon([(ax - 4, my + 3), (ax + 4, my + 3), (ax, my + 8)], fill=ORANGE + (255,))
         st.save(path)
-    strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15)
+    led_window_strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15, LED_GREEN)
+    led_window_strip(o("pbase_led.png"), [note_name(n) for n in range(12, 85)], 108, 36, 18, LED_BLUE)
 
-def out_tab():
+def out_tab(local_defs):
+    local_defs.append({"key": "hsliderLed2", "value": hslider_slot(108, 36, "hsl_led_track.png", "hsl_led_thumb2.png")})   # (0, 1, 3: fader_defs)
+    local_defs.append({"key": "vbPBaseLed", "value": value_box("pbase_led.png", 73, 108, 36)})
     kids = [entry("background", "Image", image("bg_out.png"), (0, 0, 1280, 628))]
     for st in range(8):
         y = out_row_y(st)
@@ -705,25 +903,24 @@ def out_tab():
     for b in range(8):
         y = out_row_y(b)
         kids.append(button(f"bus {b} voice", pv(b, K_ON), 1, 1, "ovoice", (OUT_B[0] + 80, y + 1, 74, 40)))
-        kids.append(entry(f"bus {b} level", "hsliderSlot", {"version": 1, "handleName": "Data"}, (OUT_B[0] + 164, y + 3, 108, 36), focus="Yes",
+        kids.append(entry(f"bus {b} level", "hsliderLed2", {"version": 1, "handleName": "Data"}, (OUT_B[0] + 164, y + 3, 108, 36), focus="Yes",
                           remap=[{"key": "Data", "value": f"Parameter {pv(b, K_LEVEL)}"}]))
         kids.append(entry(f"bus {b} level readout", "Label", {"version": 1, "textStyle": text_style(17, "ffffffff", "SemiBold", "right verticallyCentred"),
                                                                "type": "Value", "handleName": f"WithPrefix[]/Parameter {pv(b, K_LEVEL)}"},
                           (OUT_B[0] + 164, y + 39, 108, 11)))
     for pg in range(PAGES):
         y = out_row_y(2 * pg)
-        vbox(kids, f"page {pg} base", "vbPBase", P_PBASE + pg, (OUT_C[0] + 100, y + 2, 108, 36))
-        kids.append(button(f"page {pg} lock", P_PLOCK + pg, 1, 1, "olock", (OUT_C[0] + 214, y + 2, 104, 36)))
+        vbox(kids, f"page {pg} base", "vbPBaseLed", P_PBASE + pg, (OUT_C[0] + 100, y + 2, 108, 36))
+        kids.append(button(f"page {pg} lock", P_PLOCK + pg, 1, 1, "olock", (OUT_C[0] + 224, y + 2, 80, 36)))
         kids.append(entry(f"page {pg} range", "Label", {"version": 1, "textStyle": text_style(20, "ffc8c4bc", "SemiBold", "left verticallyCentred"),
                                                         "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_PRANGE + pg}"},
                           (OUT_C[0] + 12, y + 22, 86, 20)))
-        for k in range(2):                                # CHAIN / LANE
-            kids.append(button(f"page {pg} lane {k}", P_PAGELANE + pg, k, 2, f"oplane{k}", (OUT_C[0] + 60 + k * 54, y + OUT_ROWH + 2, 52, 36)))
-        kids.append(button(f"page {pg} use", P_PUSE + pg, 1, 1, "ouse", (OUT_C[0] + 170, y + OUT_ROWH + 2, 54, 36)))
-        kids.append(button(f"page {pg} mute", P_PMUTE + pg, 1, 1, "opmute", (OUT_C[0] + 228, y + OUT_ROWH + 2, 50, 36)))
+        kit_switch(kids, f"page {pg} lane", P_PAGELANE + pg, OUT_C[0] + 100, y + 44, "kit_lane.png", 2)   # CHAIN / LANE
+        kids.append(button(f"page {pg} use", P_PUSE + pg, 1, 1, "ouse", (OUT_C[0] + 224, y + OUT_ROWH - 6, 62, 30)))
+        kids.append(button(f"page {pg} mute", P_PMUTE + pg, 1, 1, "opmute", (OUT_C[0] + 224, y + OUT_ROWH + 26, 70, 30)))
     vbox(kids, "outputs", "vbOutModeS", P_OUTMODE, (630, 46, 130, 34))
-    kids.append(button("midi out", P_PORT, 1, 1, "oport", (850, 46, 90, 34)))
-    kids.append(button("voices", P_VOICE, 1, 1, "ovoices", (1020, 46, 90, 34)))
+    kids.append(button("midi out", P_PORT, 1, 1, "oport", (800, 46, 110, 34)))
+    kids.append(button("voices", P_VOICE, 1, 1, "ovoices", (940, 46, 100, 34)))
     # Q-Links: the top two rows = LEVEL 1-8, the bottom two = the stages' buses
     bx, bw = OUT_B[0] + 77, 198                                        # around VOICE .. LEVEL (and its read-out)
     ax, aw = OUT_CELL_X - 6, OUT_A[1] - OUT_CELL_X + 6               # around the squares and MUTE
@@ -882,32 +1079,31 @@ def voice_tab(local_defs, bus):
     vbox(kids, "stack interval", "vbInterval", ps(bus, ST_INTERVAL), (PX + 116, STACK_ROWS["voices"] + 16, 108, 36))
     for k, (key, p, dx) in enumerate((("detune", ps(bus, ST_DETUNE), 0), ("detune", P_SPREAD + bus, 116), ("blend", ps(bus, ST_BLEND), 116))):
         x, y = PX + dx, STACK_ROWS[key] + 16
-        kids.append(entry(f"slider {p}", "hsliderSlot", {"version": 1, "handleName": "Data"}, (x, y, 108, 36), focus="Yes",
+        kids.append(entry(f"slider {p}", "hsliderLed0", {"version": 1, "handleName": "Data"}, (x, y, 108, 36), focus="Yes",
                           remap=[{"key": "Data", "value": f"Parameter {p}"}]))
         kids.append(entry(f"readout {p}", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "right verticallyCentred"),
                                                     "type": "Value", "handleName": f"WithPrefix[]/Parameter {p}"}, (x + 52, STACK_ROWS[key] - 2, 56, 16)))
     vbox(kids, "stack blend wave", "vbBlendWave", ps(bus, ST_BLENDWAVE), (PX, STACK_ROWS["blend"] + 16, 108, 36))
-    kids.append(entry("shape", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX + 52, 50, 108, 36), focus="Yes",
+    kids.append(entry("shape", "hsliderLed0", {"version": 1, "handleName": "Data"}, (PX + 52, 50, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SHAPE0 + bus}"}]))
     kids.append(entry("shape readout", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                  "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SHAPE0 + bus}"}, (PX + 166, 50, 70, 36)))
     vbox(kids, "lfo shape", "vbLfoShape", plfo(bus, 0), (PX, LFO_ROWS[0] + 16, 108, 36))
-    if DESKTOP:                                           # the Surge filter models (desktop): tap = the list, wheel = step
-        vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 108, 36))
+    vbox(kids, "filter model", "vbFModel", P_FMODEL0 + bus, (PX, FMODEL_Y, 108, 36))   # Surge models (HQ; ECO = CLEAN)
     if True:                                              # ANALOG (both builds since 2026-12-06)
-        kids.append(entry(f"slider {P_ANALOG0 + bus}", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX + 116, FMODEL_Y, 108, 36), focus="Yes",
+        kids.append(entry(f"slider {P_ANALOG0 + bus}", "hsliderLed0", {"version": 1, "handleName": "Data"}, (PX + 116, FMODEL_Y, 108, 36), focus="Yes",
                           remap=[{"key": "Data", "value": f"Parameter {P_ANALOG0 + bus}"}]))
         kids.append(entry(f"readout {P_ANALOG0 + bus}", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "right verticallyCentred"),
                                                               "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_ANALOG0 + bus}"}, (PX + 168, FMODEL_Y - 18, 56, 16)))
     vbox(kids, "lfo sync", "vbLfoSync", plfo(bus, 1), (PX + 116, LFO_ROWS[0] + 16, 108, 36))
-    kids.append(entry("lfo rate", "hsliderSlot", {"version": 1, "handleName": "Data"}, (PX, LFO_ROWS[1] + 16, 108, 36), focus="Yes",
+    kids.append(entry("lfo rate", "hsliderLed2", {"version": 1, "handleName": "Data"}, (PX, LFO_ROWS[1] + 16, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {plfo(bus, 2)}"}]))
     kids.append(entry("lfo rate readout", "Label", {"version": 1, "textStyle": text_style(13, "ffffffff", "SemiBold", "right verticallyCentred"),
                                                     "type": "Value", "handleName": f"WithPrefix[]/Parameter {plfo(bus, 2)}"}, (PX + 40, LFO_ROWS[1] + 54, 68, 16)))
-    kids.append(entry("lfo retrig", "Button", {"version": 2, "onImage": "tg_retrig_on.png", "offImage": "tg_retrig_off.png", "buttonId": 1,
+    kids.append(entry("lfo retrig", "Button", {"version": 2, "onImage": "kl_retrig_on.png", "offImage": "kl_retrig_off.png", "buttonId": 1,
                                                "numButtonsInGroup": 1, "handleName": f"Parameter {plfo(bus, 3)}", "gestureBehaviour": "Instant"},
                       (PX + 116, LFO_ROWS[1] + 16, 108, 36), focus="Yes"))
-    kids.append(entry("voice on", "Button", {"version": 2, "onImage": "tg_busvoice_on.png", "offImage": "tg_busvoice_off.png", "buttonId": 1,
+    kids.append(entry("voice on", "Button", {"version": 2, "onImage": "kl_busvoice_on.png", "offImage": "kl_busvoice_off.png", "buttonId": 1,
                                              "numButtonsInGroup": 1, "handleName": f"Parameter {pv(bus, K_ON)}", "gestureBehaviour": "Instant"},
                       (940, 52, 70, 30), focus="Yes"))
     # the 1-8 bus row is drawn into this page's background (an indicator: skins can't switch tabs; Live III 2026-12-05:
@@ -974,7 +1170,7 @@ def patch_controls_side():
                                          "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (X, SP["sel"] + 24, 226, 20)))
     for k, P_ in enumerate((P_SELTYPE, P_SELITEM)):       # the selected jack's role: tap a box, turn the encoder
         kids += role_box(k, P_, X + 116 * k, SP["role"] + 14)
-    kids.append(entry("depth", "hsliderSlot", {"version": 1, "handleName": "Data"}, (X, SP["depth"] + 14, 108, 36), focus="Yes",
+    kids.append(entry("depth", "hsliderLed0", {"version": 1, "handleName": "Data"}, (X, SP["depth"] + 14, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(16, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (X + 118, SP["depth"] + 14, 100, 36)))
@@ -989,7 +1185,7 @@ def patch_controls_side():
 def role_box(k, P_, x, y, fs=13):
     return [entry(f"role box {k}", "tapBox", {"version": 1, "handleName": "Data"}, (x, y, 108, 36), focus="Yes",
                   remap=[{"key": "Data", "value": f"Parameter {P_}"}]),
-            entry(f"role text {k}", "Label", {"version": 1, "textStyle": text_style(fs, "ffffffff", "SemiBold"), "type": "Value",
+            entry(f"role text {k}", "Label", {"version": 1, "textStyle": text_style(fs, "ffffb020", "SemiBold"), "type": "Value",
                                               "handleName": f"WithPrefix[]/Parameter {P_}"}, (x + 4, y, 86, 36))]
 
 TS = {"sel": 24, "type": 264, "item": 380, "depth": 496, "switch": 668, "colour": 808, "showsw": 890, "unpatch": 1080}   # top strip x
@@ -1002,7 +1198,7 @@ def patch_controls_top():
     kids.append(entry("info", "Label", {"version": 1, "textStyle": text_style(15, "fff05a1e", "SemiBold", "left verticallyCentred"), "type": "Value",
                                          "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (TS["sel"], Y + 18, 232, 20)))
     kids += role_box(0, P_SELTYPE, TS["type"], Y, 17) + role_box(1, P_SELITEM, TS["item"], Y, 17)
-    kids.append(entry("depth", "hsliderSlot", {"version": 1, "handleName": "Data"}, (TS["depth"], Y, 108, 36), focus="Yes",
+    kids.append(entry("depth", "hsliderLed0", {"version": 1, "handleName": "Data"}, (TS["depth"], Y, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(18, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (TS["depth"] + 114, Y, 50, 36)))
@@ -1125,22 +1321,26 @@ def make_patch_images(o):
     # back-view switch per column: 0 hidden; 1 + mode * 2 + live; +6 = the selected column
     SW, SH = 64, 42
     strip = Image.new("RGBA", (SW, SH * 13), (0, 0, 0, 0))
-    for f in range(1, 13):
+    for f in range(1, 13):    # 1601 look: a little lit 3-way switch, N on top; orange frame = selected; green lamp = live
         fr = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
         sel = f > 6; mode, live = divmod((f - 1) % 6, 2)
-        on = mode < 2
-        fill = (ORANGE if sel else ((70, 52, 30) if on else (40, 39, 41))) + (255,)
-        d.rounded_rectangle([2, 2, SW - 3, SH - 3], 6, fill=fill, outline=(255, 255, 255, 255) if sel else ((240, 150, 80, 255) if on else (110, 110, 110, 255)), width=3 if sel else 1)
-        text_c(d, (SW / 2, 7), "NHT"[mode], font(22), (255, 255, 255, 255) if (sel or on) else (170, 170, 170, 255))
-        if live: d.ellipse([SW - 13, 6, SW - 7, 12], fill=(120, 255, 140, 255))   # the normal is passing signal
+        d.rounded_rectangle([1, 1, SW - 2, SH - 2], 5, fill=(14, 13, 14, 255), outline=(ORANGE if sel else (70, 68, 66)) + (255,), width=3 if sel else 1)
+        d.rounded_rectangle([10, 3, 22, SH - 4], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
+        ys = [4, 15, 26]
+        for m_ in range(3): d.text((28, ys[m_] - 1), "NHT"[m_], font=font(9), fill=(WHITE if m_ == mode else DIM) + (255,))
+        cap = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); cd = ImageDraw.Draw(cap)
+        col = (255, 176, 32) if mode < 2 else (150, 146, 140)
+        cd.rounded_rectangle([11, ys[mode], 21, ys[mode] + 11], 2, fill=col + (255,), outline=(255, 255, 255, 200))
+        fr = Image.alpha_composite(fr, glow(cap, col, 3) if mode < 2 else cap); d = ImageDraw.Draw(fr)
+        if live: d.ellipse([SW - 15, 6, SW - 7, 14], fill=(86, 240, 106, 255), outline=(255, 255, 255, 200))   # the normal passes signal
         strip.paste(fr, (0, SH * f))
     strip.save(o("colview.png"))
     Image.new("RGBA", (72, 42), (0, 0, 0, 0)).save(o("tap_clear.png"))
-    make_button(o("showsw_on.png"), 218, 32, "SHOW SWITCHES: ON", True, fs=13); make_button(o("showsw_off.png"), 218, 32, "SHOW SWITCHES", False, fs=13)
-    make_button(o("showsw_s_on.png"), 180, 36, "SWITCHES: ON", True, fs=14); make_button(o("showsw_s_off.png"), 180, 36, "SHOW SWITCHES", False, fs=14)
+    make_lamp(o, "showsw", 218, 32, "SHOW SWITCHES", (255, 176, 32), fs=13)
+    make_lamp(o, "showsw_s", 180, 36, "SHOW SWITCHES", (255, 176, 32), fs=13)
     for m, lab in enumerate(("N", "H", "T")):
-        make_button(o(f"pmode{m}_on.png"), 70, 32, lab, True, fs=15); make_button(o(f"pmode{m}_off.png"), 70, 32, lab, False, fs=15)
-        make_button(o(f"pmode{m}s_on.png"), 40, 36, lab, True, fs=16); make_button(o(f"pmode{m}s_off.png"), 40, 36, lab, False, fs=16)
+        make_lamp(o, f"pmode{m}", 70, 32, lab, (255, 176, 32), fs=15)
+        make_lamp(o, f"pmode{m}s", 40, 36, lab, (255, 176, 32), fs=14)
     for c, col in enumerate(CABLE_COLOURS):
         for on in (True, False):
             sw = Image.new("RGBA", (50, 30), (0, 0, 0, 0)); d = ImageDraw.Draw(sw)
@@ -1153,18 +1353,17 @@ def make_patch_images(o):
         d.rounded_rectangle([6, y + 6, 54, y + 29], 4, fill=col + (255,), outline=(255, 255, 255, 255), width=1)
         d.polygon([(59, y + 15), (67, y + 15), (63, y + 10)], fill=ORANGE + (255,)); d.polygon([(59, y + 21), (67, y + 21), (63, y + 26)], fill=ORANGE + (255,))
     strip.save(o("swatches.png"))
-    make_button(o("unpatch_on.png"), 218, 32, "UNPATCH", True, colour=(225, 40, 30), fs=14)
-    make_button(o("unpatch_off.png"), 218, 32, "UNPATCH", False, colour=(225, 40, 30), fs=14)
-    make_button(o("unpatch_s_on.png"), 176, 36, "UNPATCH", True, colour=(225, 40, 30), fs=15)
-    make_button(o("unpatch_s_off.png"), 176, 36, "UNPATCH", False, colour=(225, 40, 30), fs=15)
-    im = Image.new("RGBA", (108, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)   # TYPE / ITEM box frame (text: a Label)
-    d.rounded_rectangle([0, 0, 107, 35], 4, fill=(0, 0, 0, 255), outline=ORANGE + (255,), width=1)
+    make_lamp(o, "unpatch", 218, 32, "UNPATCH", (230, 40, 30), square=True, fs=14)
+    make_lamp(o, "unpatch_s", 176, 36, "UNPATCH", (230, 40, 30), square=True, fs=14)
+    im = Image.new("RGBA", (108, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)   # TYPE / ITEM: an LED window (text: a Label)
+    d.rounded_rectangle([0, 0, 107, 35], 4, fill=(10, 6, 6, 255), outline=(78, 74, 70, 255), width=2)
     d.polygon([(93, 15), (101, 15), (97, 10)], fill=ORANGE + (255,)); d.polygon([(93, 21), (101, 21), (97, 26)], fill=ORANGE + (255,))
     im.save(o("role_box.png"))
 
 def fader_defs(local_defs):
     for gi in range(len(GROUP_COLOURS)):
         local_defs.append({"key": f"ledFader{gi}", "value": led_fader_component(gi)})
+        if gi != 2: local_defs.append({"key": f"hsliderLed{gi}", "value": hslider_slot(108, 36, "hsl_led_track.png", f"hsl_led_thumb{gi}.png")})
 
 def qlinks():
     seqs = []
@@ -1175,7 +1374,7 @@ def qlinks():
             seq[f"Q-Link {13 + c - 4*r}"] = P_PITCH + 16 * pg + i
         seqs.append(seq)
     st = {f"Q-Link {n}": -1 for n in range(1, 17)}
-    for r, row in enumerate(SET_GRID):
+    for r, row in enumerate(SET_QL):           # one SET section per knob row (top row = OUTPUT)
         for c, p in enumerate(row):
             if p is not None:
                 st[f"Q-Link {13 + c - 4*r}"] = p
@@ -1220,7 +1419,8 @@ def replacement_strings():
     for g in range(TOTAL):
         rs += [(P_BUS + g, ["Stage Bus", "Bus 2", "Bus 1"]), (P_PLAY + g, ["Tie", "Accent", "Play"]),
                (P_CTL + g, ["Reset", "Skip", "Rest"]), (P_CTLON + g, onoff)]
-    if DESKTOP: rs += [(P_FMODEL0 + b, FMODELS) for b in range(8)]
+    rs += [(P_FMODEL0 + b, FMODELS) for b in range(8)]
+    rs += [(P_FOLLOWFB, ["Normal", "Feedback"]), (P_QUALITY, ["ECO", "HQ"]), (P_MAXV, ["4", "8", "16"])]
     out = [{"key": f"Parameter {p}", "value": v} for p, v in rs]
     for g in range(TOTAL):   # distinct fader stops: 25 for 2 OCT (the plain handle), 13 for 1 OCT (its own handle)
         out.append({"key": fader_handle(g, 2), "value": ["+%d" % k for k in range(25)]})
@@ -1255,7 +1455,7 @@ def main():
         d_.text((PX, 334), "LFO", font=font(11), fill=WHITE)
         for (x, y, t) in ((PX, LFO_ROWS[0], "SHAPE"), (PX + 116, LFO_ROWS[0], "SYNC"), (PX, LFO_ROWS[1], "RATE (FREE)"), (PX + 116, LFO_ROWS[1], "ON EACH NOTE")):
             d_.text((x, y), t, font=font(10), fill=ORANGE)
-        if DESKTOP: d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
+        d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
         d_.text((PX + 116, FMODEL_Y - 16), "ANALOG", font=font(10), fill=ORANGE)
         for j, t in enumerate((f"LFO {b+1} feeds SHAPE {b+1} (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
             d_.text((PX, 568 + 13 * j), t, font=font(10, bold=False), fill=GREY)
@@ -1390,18 +1590,20 @@ def main():
                        ("loop", ["FREE", "RESTART"]), ("outmode", ["MIX", "SEPARATE"]), ("div", DIVS), ("quant", ["FREE", "1 OCT", "2 OCT"]),
                        ("key", [note_name(n) for n in range(24, 85)])):
         value_strip(o(f"set_{nm}.png"), labels, 260, 48, 21)                # the SET page's value boxes
-    make_set_background(o("bg_set.png"))
+    make_set_kit_images(o); led_hslider_art(o)
     value_strip(o("pbase_strip.png"), [note_name(n) for n in range(12, 85)], 108, 36, 17)
     value_strip(o("div_strip.png"), DIVS, 108, 36, 17)
     value_strip(o("slen_strip.png"), DIVS, 76, 24, 13)
     value_strip(o("voices_strip.png"), [str(k) for k in range(1, 9)], 108, 36, 17)
-    if DESKTOP: value_strip(o("voices16_strip.png"), [str(k) for k in range(1, 17)], 108, 36, 17)
-    value_strip(o("interval_strip.png"), ["+%d st" % k for k in range(13)], 108, 36, 17)
-    value_strip(o("blendwave_strip.png"), ["SINE", "TRI", "SAW", "SQUARE", "PULSE", "NOISE"], 108, 36, 15)
-    value_strip(o("lfoshape_strip.png"), LFO_SHAPES, 108, 36, 15)
-    value_strip(o("lfosync_strip.png"), LFO_SYNCS, 108, 36, 15)
-    if DESKTOP: value_strip(o("fmodel_strip.png"), FMODEL_SHORT, 108, 36, 16)
+    led_window_strip(o("voices16_strip.png"), [str(k) for k in range(1, 17)], 108, 36, 17, LED_AMBER)
+    led_window_strip(o("interval_strip.png"), ["+%d st" % k for k in range(13)], 108, 36, 17, LED_AMBER)
+    led_window_strip(o("blendwave_strip.png"), ["SINE", "TRI", "SAW", "SQUARE", "PULSE", "NOISE"], 108, 36, 15, LED_AMBER)
+    led_window_strip(o("lfoshape_strip.png"), LFO_SHAPES, 108, 36, 15, LED_GREEN)
+    led_window_strip(o("lfosync_strip.png"), LFO_SYNCS, 108, 36, 15, LED_GREEN)
+    led_window_strip(o("fmodel_strip.png"), FMODEL_SHORT, 108, 36, 16, LED_RED)
     make_button(o("tg_retrig_on.png"), 108, 36, "RETRIG", True, fs=13); make_button(o("tg_retrig_off.png"), 108, 36, "FREE RUN", False, fs=13)
+    make_lamp(o, "kl_retrig", 108, 36, "RETRIG", LED_GREEN, fs=13)
+    make_lamp(o, "kl_busvoice", 70, 30, "VOICE", LED_GREEN, fs=11)
     for pg in range(PAGES):
         im = Image.new("RGBA", (220, 14), (0, 0, 0, 0)); ImageDraw.Draw(im).text((0, 0), f"PAGE {pg+1}", font=font(10), fill=ORANGE + (255,))
         im.save(o(f"modelabel{pg+1}.png"))
@@ -1466,7 +1668,7 @@ def main():
     make_patch_images(o)
     make_out_images(o)
     patch_defs(local_defs)
-    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, b) for b in range(8)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab()]
+    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, b) for b in range(8)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])
