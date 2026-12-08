@@ -883,11 +883,11 @@ public:
                     c[kStandalone0 + st] = 1; c[kStageDiv0 + st] = 2;               // ALONE, 1/4: every bus always sounding
                     c[kStageBus0 + st] = (float)st;
                     for (int g = 0; g < 8; ++g) { const int i = st * 8 + g; c[kBus0 + i] = 0; c[kPitch0 + i] = (float)(chord[st] + (g % 2) * 2) / 24.0f; }
-                    voice(c, st, kIdxWave, 2); voice(c, st, kIdxSustain, 90); voice(c, st, kIdxRelease, 300); voice(c, st, kIdxLevel, 45);
+                    voice(c, st, kIdxWave, 2); voice(c, st, kIdxSustain, 90); voice(c, st, kIdxRelease, 300); voice(c, st, kIdxLevel, buses > 1 ? (voices > 8 ? 11 : 15) : 60);   // 8 buses together: clean, not driven
                     c[kStack0 + st * kSP + kStVoices] = (float)voices; c[kStack0 + st * kSP + kStDetune] = voices > 1 ? 25.0f : 0.0f;
                     c[kAnalog0 + st] = voices > 1 ? 100.0f : 0.0f; c[kFModel0 + st] = (float)model;
                     c[kSpread0 + st] = voices > 1 ? 150.0f : 0.0f;
-                    if (buses > 1) sends(c, st, 40, 40, 40, 40);
+                    if (buses > 1) sends(c, st, 6, 30, 30, 30);    // every effect runs (CPU), the drive only a touch
                 }
                 for (int pg = 0; pg < kPages; ++pg) { c[kPageUse0 + pg] = 0; c[kPageBase0 + pg] = (float)(36 - kPageBaseLo); }   // C1
                 c[kPageUse0] = 1;
