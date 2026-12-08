@@ -60,7 +60,7 @@ int main()
     {   // tapping: OUT then IN, IN then OUT, cancel, move, replace, colours, unpatch
         P p;
         tapOut(p, 0); CHECK(p.armed_ == 0, "OUT picked");
-        CHECK(p.patchMsg_.find("SELECT AN IN") != std::string::npos, "help: select an IN (%s)", p.patchMsg_.c_str());
+        CHECK(p.patchMsg_.find("tap an IN") != std::string::npos, "help: select an IN (%s)", p.patchMsg_.c_str());
         CHECK(p.getInt(P::kJackTap) == 0, "tap resets");
         tapIn(p, 9);
         CHECK(p.cableOf(9) == 0 && p.armed_ == -1, "AMP 1 -> CUT 5");
@@ -70,7 +70,7 @@ int main()
         p.set(P::kColMode0 + 0, (float)kModeH); p.route(e); CHECK(e[0] == 0, "H: VCA 1 still fed by AMP 1");
         p.set(P::kColMode0 + 0, (float)kModeN); p.route(e); CHECK(e[0] == -1, "N: the cable from AMP 1 breaks VCA 1's normal");
         p.set(P::kColMode0 + 0, (float)kModeH);
-        tapIn(p, 3); CHECK(p.patchMsg_.find("SELECT AN OUT") != std::string::npos, "IN first: select an OUT");
+        tapIn(p, 3); CHECK(p.patchMsg_.find("tap an OUT") != std::string::npos, "IN first: select an OUT");
         tapIn(p, 4); CHECK(p.armed_ == -1 && p.cableOf(3) < 0 && p.cableOf(4) < 0, "second IN cancels");
         tapOut(p, 5); tapOut(p, 5); CHECK(p.armed_ == -1, "same OUT twice cancels");
         tapIn(p, 13); tapOut(p, 0);
@@ -78,7 +78,7 @@ int main()
         CHECK(p.getInt(P::kCableCol0 + 13) == 0, "a moved cable keeps its colour");
         tapOut(p, 5); tapIn(p, 15); CHECK(p.getInt(P::kCableCol0 + 15) == 1, "second cable: next colour");
         tapOut(p, 7); tapIn(p, 15); CHECK(p.cableOf(15) == 7, "one cable per IN: FENV 4 replaced FENV 3");
-        CHECK(p.patchMsg_.find("unplugged") != std::string::npos, "says what came out (%s)", p.patchMsg_.c_str());
+        CHECK(p.patchMsg_.find("replaced") != std::string::npos, "says what came out (%s)", p.patchMsg_.c_str());
         // 16 distinct colours before any repeat
         P q; for (int k = 0; k < 16; ++k) { tapOut(q, k); tapIn(q, k == 0 ? 1 : (k == 1 ? 0 : k)); }
         bool seen[16] = {}; int distinct = 0;
