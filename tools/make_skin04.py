@@ -803,7 +803,9 @@ SET_ITEMS = [
 SET_WIN = (128, 44)                       # LED window size
 SET_ENGINE = (24, 444, 1256, 590)
 SET_QL = [[P_VOLUME, P_VOICE, P_PORT, P_OUTMODE], [P_FOLLOW, P_FOLLOWFB, P_LOOP, P_DIV],
-          [P_GATE, P_BASE, P_QUANT, P_PADBUS], [P_VEL, P_ACCENT, P_HUM, None]]
+          [P_GATE, P_BASE, P_QUANT, P_PADBUS], [P_VEL, P_ACCENT, P_HUM, P_MAXV]]
+# (DYNAMICS Q-Link 4 = MAX VOICES, Eugene 2026-12-08: with that knob unassigned the MPC's Q-Link panel listed the two
+#  STATUS lines - which announce changes every 500 ms - instead of the bank)
 
 def set_item_xy(sec, dx, row):
     x0 = SET_SECT[sec][2]
@@ -878,7 +880,7 @@ def set_tab(local_defs):
     qlb = []
     for r, row in enumerate(SET_QL):                  # each knob row = one section: its frame traces the section's box
         _nm, _col, x0, x1 = SET_SECT[r]               # (inside the border, round titles and names; Eugene 2026-12-08)
-        rs = [q for p in row if p is not None for q in rect_of(p)]
+        rs = [q for p in row if p is not None and rect_of(p) for q in rect_of(p)]   # (MAX VOICES sits in ENGINE)
         assert all(x0 < q[0] and q[0] + q[2] < x1 and SET_Y0 < q[1] and q[1] + q[3] < SET_Y1 for q in rs), r
         qlb.append(f"{x0 + 4} {SET_Y0 + 4} {x1 - x0 - 8} {SET_Y1 - SET_Y0 - 8}")
     return {"version": 1, "tabName": "SET", "fnKeyIndex": 3, "fnKeySubIndex": 0,
