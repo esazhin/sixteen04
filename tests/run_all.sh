@@ -24,6 +24,8 @@ g++ -std=c++17 -O1 $INC4 base_test.cpp -o "$OUT/base_test" -ldl -lpthread
 echo "== 04 page bases";     "$OUT/base_test" | tail -1
 g++ -std=c++17 -O1 $INC4 padbus_test.cpp -o "$OUT/padbus_test" -ldl -lpthread
 echo "== 04 pad bus edit";   "$OUT/padbus_test" | tail -1
+g++ -std=c++17 -O1 $INC4 voiceedit_test.cpp -o "$OUT/voiceedit_test" -ldl -lpthread
+echo "== 04 one VOICE page (stand-ins)"; "$OUT/voiceedit_test" | tail -1
 g++ -std=c++17 -O1 $INC4 edit_test.cpp -o "$OUT/edit_test" -ldl -lpthread
 echo "== 04 note entry / copy-paste";   "$OUT/edit_test" | tail -3
 g++ -std=c++17 -O1 $INC4 spread_test.cpp -o "$OUT/spread_test" -ldl -lpthread

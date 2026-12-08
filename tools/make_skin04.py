@@ -7,7 +7,7 @@ verbatim to "Plugin Skins/". Layout follows mockup/index.html (SEQ page) at 1280
 Parameter indices must match src/Sixteen04.cpp (tests print them).
 The MPC's menu overlay opens EMPTY for VST2 plugins, so every choice is a drag/encoder box or buttons.
 """
-import json, os, sys
+import json, re, os, sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +19,7 @@ OUT = os.path.join(HERE, "..", "plugins", "Sixteen04", "skins")
 DESKTOP = "--desktop" in sys.argv
 DESKTOP_OUT = os.path.join(HERE, "..", "desktop", "skin_desktop")
 DESKTOP_FILES = ["TUI.json", "Q-Links.json", "fmodel_strip.png", "voices16_strip.png",
-                 "bg_patch.png", "backpanel.png", "jack.png"] + [f"bg_voice{b+1}.png" for b in range(8)]
+                 "bg_patch.png", "backpanel.png", "jack.png", "bg_voice.png"]
 P_FMODEL0 = 1252                  # desktop only: per bus FILTER MODEL (src/Sixteen04.cpp kFModel0)
 FMODELS = ["CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]          # = sixteen04hq::kModels
 FMODEL_SHORT = ["CLEAN", "OB-X 12", "OB-X 24", "LADDER", "DIODE", "K35", "WARM", "SURGE"]   # the half-width box (the list: FMODELS)
@@ -64,6 +64,11 @@ P_CELLVIEW0 = P_COPYSTATE0 + 8    # OUT matrix square per stage * 8 + bus: line-
 P_DLSYNC, P_DLFREE = P_CELLVIEW0 + 64, P_CELLVIEW0 + 65   # DELAY SYNC / FREE and FREE TIME (0.3.0)
 P_FOLLOWFB, P_QUALITY, P_MAXV = P_CELLVIEW0 + 66, P_CELLVIEW0 + 67, P_CELLVIEW0 + 68   # FOLLOW MODE, ECO/HQ, MAX VOICES (0.3.0)
 if not DESKTOP: P_FMODEL0 = P_CELLVIEW0 + 69   # the MPC's FILTER MODEL per bus (0.3.0: HQ on the MPC; the desktop's sits before ANALOG)
+P_EDITBUS = P_MAXV + 1 if DESKTOP else P_FMODEL0 + 8   # ONE VOICE page (0.3.0): the bus it edits ...
+P_VPROXY0 = P_EDITBUS + 1                              # ... and its stand-ins (src: kVProxy0, the busParam() order)
+def bus_block(b):  # the bus params the VOICE page shows, in the engine's stand-in order
+    return ([P_BUSV0 + b * KVP + k for k in range(KVP)] + [P_FENV0 + b * 4 + k for k in range(4)] + [P_STACK0 + b * KSP + k for k in range(KSP)]
+            + [P_LFO0 + b * 4 + k for k in range(4)] + [P_SPREAD + b, P_SHAPE0 + b, P_ANALOG0 + b, P_FMODEL0 + b])
 NUM_PARAMS = 1252
 # A tap on a jack's name opens the full list of roles, by group (Eugene 2026-12-07: the list, not the knob pop-up).
 # In 0.2.1 a DOUBLE tap on a 17 px name strip did nothing on the Live III; now one tap on the whole name box.
@@ -1071,7 +1076,11 @@ def voice_tab(local_defs, bus):
     if bus == 0:
         w = 3 * 58 + 58
         local_defs.append({"key": "filterNames", "value": component([entry("names", "Image", image("filter_names.png", 2, "Data"), (0, 0, w, 16))])})
-    kids = [entry("background", "Image", image(f"bg_voice{bus+1}.png"), (0, 0, 1280, 628))]
+    kids = [entry("background", "Image", image("bg_voice.png"), (0, 0, 1280, 628))]
+    for k in range(8):                                    # the bus this page edits: tap 1-8 (EDIT BUS)
+        kids.append(entry(f"edit bus {k+1}", "Button", {"version": 2, "onImage": f"busbtn{k+1}_1.png", "offImage": f"busbtn{k+1}_0.png", "buttonId": k,
+                                                         "numButtonsInGroup": 8, "handleName": f"Parameter {P_EDITBUS}", "gestureBehaviour": "Instant"},
+                          (70 + k * 58, 50, 52, 34), focus="Yes"))
     page = lambda n, P=P_FILTERPAGE: [f"IndexedEnabling/{n}/2/Parameter {P}"]
     filter_x = [x for _k, _n, gi, x in VOICE_LAYOUT[0] if gi == 1]
     env_x = [x for _k, _n, gi, x in VOICE_LAYOUT[0] if gi == 0]
@@ -1140,8 +1149,16 @@ def voice_tab(local_defs, bus):
                       (940, 52, 70, 30), focus="Yes"))
     # the 1-8 bus row is drawn into this page's background (an indicator: skins can't switch tabs; Live III 2026-12-05:
     # tap-to-jump components did nothing, and the lit one vanished on pages 4, 6 and 8)
-    return {"version": 1, "tabName": f"VOICE {bus+1}", "fnKeyIndex": 1, "fnKeySubIndex": bus,
-            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": page_qlb(VOICE_LAYOUT, names=(1,))}
+    tab = {"version": 1, "tabName": "VOICE", "fnKeyIndex": 1, "fnKeySubIndex": 0,
+           "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": page_qlb(VOICE_LAYOUT, names=(1,))}
+    return to_proxies(tab)
+
+def to_proxies(obj):
+    """bus 1's parameter handles -> the VOICE stand-ins (they show whichever bus EDIT BUS picks)"""
+    m = {s_: P_VPROXY0 + i for i, s_ in enumerate(bus_block(0))}
+    t = json.dumps(obj)
+    t = re.sub(r'Parameter (\d+)"', lambda g: f'Parameter {m.get(int(g.group(1)), int(g.group(1)))}"', t)
+    return json.loads(t)
 
 def patch_tab():
     """PATCH (FX pressed again): tap an OUT then an IN (or the other way) to make a cable; a second jack of the same kind
@@ -1426,7 +1443,7 @@ def qlinks():
     return {"version": 4, "info": {"version": 1, "type": "CompleteDescription"},
             "Screen Mode Q-Links": {"version": 4, "map": [
                 *[{"Tab": 1, "SubTab": pg + 1, "Bank Direction": "RowTopDown", "Q-Links": order(seqs[pg])} for pg in range(PAGES)],
-                *[{"Tab": 2, "SubTab": b + 1, "Bank Direction": "RowTopDown", "Q-Links": order(voice[b])} for b in range(8)],
+                {"Tab": 2, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order({k: (P_VPROXY0 + bus_block(0).index(v) if v in bus_block(0) else v) for k, v in voice[0].items()})},
                 {"Tab": 3, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order(knobs([p for p, _n, _g, _x in FX_LAYOUT[0]]))},
                 {"Tab": 3, "SubTab": 2, "Bank Direction": "RowTopDown", "Q-Links": order(knobs([]))},   # PATCH: no Q-Links
                 {"Tab": 4, "SubTab": 1, "Bank Direction": "RowTopDown", "Q-Links": order(st)},
@@ -1458,6 +1475,9 @@ def replacement_strings():
                (P_CTL + g, ["Reset", "Skip", "Rest"]), (P_CTLON + g, onoff)]
     rs += [(P_FMODEL0 + b, FMODELS) for b in range(8)]
     rs += [(P_FOLLOWFB, ["Normal", "Feedback"]), (P_QUALITY, ["ECO", "HQ"]), (P_MAXV, ["4", "8", "16"])]
+    blk = bus_block(0)
+    rs += [(P_VPROXY0 + blk.index(p), v) for p, v in rs if p in blk]     # the VOICE stand-ins show bus 1's names
+    rs += [(P_EDITBUS, ["Bus %d" % n for n in range(1, 9)])]
     out = [{"key": f"Parameter {p}", "value": v} for p, v in rs]
     for g in range(TOTAL):   # distinct fader stops: 25 for 2 OCT (the plain handle), 13 for 1 OCT (its own handle)
         out.append({"key": fader_handle(g, 2), "value": ["+%d" % k for k in range(25)]})
@@ -1476,11 +1496,11 @@ def main():
     # the touched fader's own thumb: invisible (Eugene 2026-12-07: its faint outline peeked out above / below the cap,
     # which sits on the nearest note, and looked like a glitch). Same size, so the touch area is unchanged.
     Image.new("RGBA", (CAP_W + 16, CAP_H + 16), (0, 0, 0, 0)).save(o("cap_ghost.png"))
-    for b in range(8):
-        make_fader_background(o(f"bg_voice{b+1}.png"), f"VOICE  -  BUS {b+1}", VOICE_LAYOUT,
-                              "Each bus has its own voice; press VOICE again for the next bus.   AMP ENV shapes the level, FILTER ENV drives ENV AMT.   SENDS: the FX page.",
+    for b in range(1):                                   # one VOICE page (0.3.0): the bus row is 8 buttons on top
+        make_fader_background(o("bg_voice.png"), "VOICE", VOICE_LAYOUT,
+                              "Each bus has its own voice: tap 1-8 to edit it.   AMP ENV shapes the level, FILTER ENV drives ENV AMT.   SENDS: the FX page.",
                               tabbed=tuple(TABS))
-        ImageDraw.Draw(img_ := Image.open(o(f"bg_voice{b+1}.png")).convert("RGBA")).text((24, 58), "BUS", font=font(13), fill=ORANGE)
+        ImageDraw.Draw(img_ := Image.open(o("bg_voice.png")).convert("RGBA")).text((24, 58), "BUS", font=font(13), fill=ORANGE)
         d_ = ImageDraw.Draw(img_); d_.text((548, 61), "WAVE", font=font(10), fill=ORANGE)
         d_.line([PX - 10, 96, PX - 10, 560], fill=(70, 40, 30), width=1)
         d_.text((PX, 100), "STACK", font=font(11), fill=WHITE)
@@ -1494,9 +1514,9 @@ def main():
             d_.text((x, y), t, font=font(10), fill=ORANGE)
         d_.text((PX, FMODEL_Y - 16), "FILTER MODEL", font=font(10), fill=ORANGE)
         d_.text((PX + 116, FMODEL_Y - 16), "ANALOG", font=font(10), fill=ORANGE)
-        for j, t in enumerate((f"LFO {b+1} feeds SHAPE {b+1} (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
+        for j, t in enumerate(("Each bus's LFO feeds its SHAPE (depth 0 = off).", "Patch it anywhere on the PATCH", "page: press FX again.")):
             d_.text((PX, 568 + 13 * j), t, font=font(10, bold=False), fill=GREY)
-        img_.save(o(f"bg_voice{b+1}.png"))
+        img_.save(o("bg_voice.png"))
     make_fader_background(o("bg_fx.png"), "FX  -  SEND EFFECTS (all buses)", FX_LAYOUT, "")
     ImageDraw.Draw(img_ := Image.open(o("bg_fx.png"))).text((612, 61), "SENDS GO TO", font=font(10), fill=ORANGE); img_.save(o("bg_fx.png"))
     for k, lab in enumerate(("INTERNAL", "OUTPUTS")):
@@ -1519,11 +1539,6 @@ def main():
             d.rounded_rectangle([0, 0, 51, 33], 4, fill=ORANGE + (255,) if lit else (30, 29, 30, 255), outline=ORANGE + (255,) if lit else (90, 90, 90, 255))
             text_c(d, (26, 8), str(k + 1), font(15), (255, 255, 255, 255) if lit else (190, 190, 190, 255))
             fr.save(o(f"busbtn{k+1}_{lit}.png"))
-    for b in range(8):                                   # bake the bus row (this bus lit) into each VOICE background
-        bg = Image.open(o(f"bg_voice{b+1}.png")).convert("RGBA")
-        for k in range(8):
-            bg.alpha_composite(Image.open(o(f"busbtn{k+1}_{int(k == b)}.png")).convert("RGBA"), (70 + k * 58, 50))
-        bg.convert("RGB").save(o(f"bg_voice{b+1}.png"))
     make_button(o("tg_busvoice_on.png"), 70, 30, "VOICE ON", True); make_button(o("tg_busvoice_off.png"), 70, 30, "VOICE OFF", False)
     xs = [x for _k, _n, gi, x in VOICE_LAYOUT[0] if gi == 1]
     strip = Image.new("RGBA", (xs[-1] - xs[0] + 58, 32), (0, 0, 0, 0))         # frame 0 = page 1, frame 1 = page 2
@@ -1705,7 +1720,7 @@ def main():
     make_patch_images(o)
     make_out_images(o)
     patch_defs(local_defs)
-    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, b) for b in range(8)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
+    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])

@@ -253,6 +253,7 @@ public:
     // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
     struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; };
     static const int kSteps = sixteen04::kMaxSteps, kPages = sixteen04::kPages, kStages = sixteen04::kStages;
+    static const int kNProxy = kVP + kFEP + kSP + kLP + 4;   // VOICE stand-ins: voice, filter env, stack, LFO, spread, shape, analog, model
     static const int kLines = sixteen04::kLines;
     // Parameter indices (contiguous: parameters are added in this order). Free to change until the first release.
     enum
@@ -331,11 +332,16 @@ public:
         kQuality,                           // QUALITY: ECO (the MPC default) / HQ (desktop default): Surge filter models + FX,
         kMaxVoices,                         //   16 stack voices; MAX VOICES per bus 4 / 8 / 16 (ECO: at most 8) (0.3.0)
 #ifdef SIXTEEN04_DESKTOP
-        kNumParams
+        kEditBus,
 #else
         kFModel0,                           // the MPC's FILTER MODEL per bus (0.3.0; the desktop has it before ANALOG)
-        kNumParams = kFModel0 + kBuses
+        kEditBus = kFModel0 + kBuses,
 #endif
+        // ONE VOICE page (Eugene 2026-12-07: "one voice page and the selector to tap is better than scrolling through 8
+        // pages"; skins cannot switch tabs): EDIT BUS picks the bus, and the page's controls are these stand-ins, which
+        // always mirror that bus's own parameters (written through to it, refreshed from it). Order: busParam().
+        kVProxy0,
+        kNumParams = kVProxy0 + kNProxy
     };
 
     Sixteen04() : mpc::Plugin(makeInfo())
@@ -523,6 +529,12 @@ public:
         addParam(mpc::choiceParam("maxvoices", "Max Voices", { "4", "8", "16" }, 1));
         for (int b = 0; b < kBuses; ++b) addParam(mpc::choiceParam(n1("fmodel%d", b).c_str(), n1("B%d Filter Model", b).c_str(), kModelNames, 0));
 #endif
+        {
+            std::vector<std::string> bn; for (int b = 1; b <= kBuses; ++b) bn.push_back("Bus " + std::to_string(b));
+            addParam(mpc::choiceParam("editbus", "Voice Edit Bus", bn, 0));
+            for (int i = 0; i < kNProxy; ++i)
+            { mpc::Param q = param(busParam(0, i)); q.id = "ed_" + q.id; q.name = "Edit " + q.name; addParam(q); }
+        }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
         for (long long& t : sentOffAt_) t = -1;
@@ -542,7 +554,7 @@ public:
     }
     void addPrograms()
     {
-        addProgram("Init", defaults());          // plain: page 1, every step on the base note, Follow HOLD
+        addProg("Init", defaults());          // plain: page 1, every step on the base note, Follow HOLD
 
         // Public-domain classics. setNote: MIDI note -> fader value for the program's base / quantize range.
         auto setNote = [](std::vector<float>& v, int g, int midi, int baseMidi, int range)
@@ -573,7 +585,7 @@ public:
                                        { 60, 64, 67, 72, 76 } };    // C
             const int shape[8] = { 0, 1, 2, 3, 4, 2, 3, 4 };         // Bach's figure, twice per bar
             for (int g = 0; g < kSteps; ++g) setNote(b, g, chords[g / 16][shape[g % 8]], 59, 24);
-            classicMix(b); addProgram("Prelude", b);
+            classicMix(b); addProg("Prelude", b);
         }
         // "Mission" (original, for demos): a 5/4 spy-thriller ostinato. Base D2, 2 OCT; each line loops 10 steps (RESET
         // on step 11). Page 1 = main line, bus 1, 1/8: bass, one 5/4 bar. Page 2 = LANE, bus 2, 1/4: lead with glide,
@@ -600,7 +612,7 @@ public:
         for (int k = 0; k < 10; ++k) put(k, bass[k], bassAcc[k], false, 2);
         for (int k = 0; k < 10; ++k) put(16 + k, lead[k], leadAcc[k], leadTie[k], 1);
         for (int g : { 10, 26 }) { m[kCtlOn0 + g] = 1; m[kCtl0 + g] = 0; }        // RESET on step 11 of each page
-        classicMix(m); addProgram("Mission", m);
+        classicMix(m); addProg("Mission", m);
 
         {   // J. Pachelbel, Canon in D (c. 1680): ground bass + first violin entry, two ALONE stages at 1/4.
             // Range D2..F#5 needs Quantize FREE (5 octaves, base C1 = MIDI 36). Best at 60-80 BPM.
@@ -616,7 +628,7 @@ public:
                 setNote(c, 8 + k, violin[k], 36, 60); c[kBus0 + 8 + k] = 1;  // bus 2
             }
             for (int st = 0; st < 2; ++st) { c[kStandalone0 + st] = 1; c[kStageDiv0 + st] = 2; }   // both ALONE at 1/4
-            classicMix(c); addProgram("Canon", c);
+            classicMix(c); addProg("Canon", c);
         }
         {   // L. van Beethoven, Fuer Elise (1810), opening phrase as one 24-step line of 16ths over pages 1-2.
             // Right hand on bus 1; the left-hand notes on the stage bus = bus 3 (sine). E3..E5 = 2 OCT from E3.
@@ -631,7 +643,7 @@ public:
             for (int g = 0; g < 24; ++g) { setNote(e, g, notes[g], 52, 24); e[kBus0 + g] = left[g] ? 0.0f : 2.0f; }
             for (int st = 0; st < 3; ++st) e[kStageBus0 + st] = 2;           // stage bus = bus 3
             e[kCtlOn0 + 24] = 1; e[kCtl0 + 24] = 0;                           // RESET on step 25
-            classicMix(e); addProgram("Elise", e);
+            classicMix(e); addProg("Elise", e);
         }
         {   // E. Grieg, In the Hall of the Mountain King (Peer Gynt, 1875) - the showcase. Four parts, each with its own
             // clock, voice and effects; B minor; every page LOCKed, Follow HOLD: a pad transposes the whole piece and each
@@ -705,7 +717,7 @@ public:
             // effects: dotted-eighth delay, a medium hall, drive returned
             k[kDlTime] = 2; k[kDlFb] = 45; k[kDlRet] = 40; k[kRvSize] = 70; k[kRvRet] = 35; k[kDrvRet] = 40; k[kChRet] = 30;
             k[kVolume] *= 0.75f;                                              // four parts at once: headroom
-            addProgram("Mountain King", k);
+            addProg("Mountain King", k);
 
             // PATCHBAY MADNESS (Eugene 2026-12-05: the elaborate routing belongs in a showcase preset, not in INIT):
             // Mountain King with cables. col(b, u) = bus b's block column u (0 AMP/VCA, 1 FENV/CUT, 2 LFO/SHAPE).
@@ -725,7 +737,7 @@ public:
             z[kOutRole0 + 45] = 64.0f + 2.0f;                                     // OUT 46: GATE 3 (the bass)
             z[kInRole0 + 46] = (float)(kDLevel + 4);                              // IN 47: LEVEL 5
             cable(45, 46, 0, -40.0f);                                             // GATE 3 -> LEVEL 5: the bass ducks the pad
-            addProgram("Patchbay Madness", z);
+            addProg("Patchbay Madness", z);
 
             // DREAM WINGS (original, 2026-12-06; Eugene: "in the spirit of" mid-90s dream trance). D minor, Dm Bb F C, one
             // chord a bar; built for an MPC kick at 136-140 BPM. Every part on its own clock:
@@ -794,7 +806,7 @@ public:
             w[kDlTime] = 2; w[kDlFb] = 42; w[kDlRet] = 45; w[kRvSize] = 85; w[kRvDamp] = 45; w[kRvRet] = 42; w[kChRet] = 35;
             w[kVolume] *= 0.8f;
             for (int b = 0; b < kBuses; ++b) w[kAnalog0 + b] = 100.0f;      // ANALOG 100 % on every bus (Eugene 2026-12-06)
-            addProgram("Dream Wings", w);
+            addProg("Dream Wings", w);
 #ifdef SIXTEEN04_DESKTOP
             // ---- desktop only: the Surge filter models (FILTER MODEL: 0 CLEAN, 1 OB 12, 2 OB 24, 3 LADDER, 4 DIODE,
             //      5 K35, 6 WARM, 7 SURGE). Same notes, analogue voicing.
@@ -802,11 +814,11 @@ public:
                 std::vector<float> a = w;                                    // Dream Wings, analogue
                 const int fm[8] = { 1, 4, 3, 0, 2, 0, 0, 0 };                // lead OB 12, arpeggio DIODE, sub LADDER, pad OB 24
                 for (int b = 0; b < kBuses; ++b) a[kFModel0 + b] = (float)fm[b];
-                addProgram("Dream Wings Analog", a);
+                addProg("Dream Wings Analog", a);
                 std::vector<float> m2 = k;                                   // Mountain King, analogue
                 const int fk[8] = { 1, 0, 3, 0, 2, 5, 0, 0 };                // theme OB 12, bass LADDER, pad OB 24, sparkle K35
                 for (int b = 0; b < kBuses; ++b) m2[kFModel0 + b] = (float)fk[b];
-                addProgram("Mountain King Analog", m2);
+                addProg("Mountain King Analog", m2);
             }
             {   // ACID WINGS (original, 2026-12-06): a 303-style line for the DIODE ladder. A minor, 1/16, one page;
                 // accents open the filter (ACCENT 80 %), LFO 1 breathes the resonance over 2 bars. Around 124-130 BPM.
@@ -834,7 +846,7 @@ public:
                 c[kDlTime] = 2; c[kDlFb] = 35; c[kDlRet] = 40; c[kRvSize] = 45; c[kRvRet] = 30;
                 c[kBusVoice0 + kIdxRes] = 58.0f; c[kBusVoice0 + kIdxLevel] = 100.0f;   // (new units) a singing diode; one voice: full level
                 c[kVolume] = 0.85f;                                          // (0..1)
-                addProgram("Acid Wings", c);
+                addProg("Acid Wings", c);
             }
             {   // SIXTEEN VOICES (original, 2026-12-06): one bus, a 16-voice unison stack in the analog manner - each voice
                 // its own OB-X 24 dB filter, ANALOG 45 % (voice-card tolerances, drift, a saturating sum), spread wide.
@@ -855,7 +867,7 @@ public:
                 c[kStack0 + 0 * kSP + kStBlendWave] = 4; c[kStack0 + 0 * kSP + kStBlend] = 40;   // PULSE, 40 %
                 sends(c, 0, 0, 10, 0, 22);
                 c[kRvSize] = 60; c[kRvRet] = 35; c[kChRet] = 30;
-                addProgram("Sixteen Voices", c);
+                addProg("Sixteen Voices", c);
             }
 #endif
             // CPU TEST presets (0.3.0; Open MPC asks for CPU figures): play one, watch SET > STATUS or read
@@ -879,7 +891,7 @@ public:
                 }
                 for (int pg = 0; pg < kPages; ++pg) { c[kPageUse0 + pg] = 0; c[kPageBase0 + pg] = (float)(36 - kPageBaseLo); }   // C1
                 c[kPageUse0] = 1;
-                addProgram(name, c);
+                addProg(name, c);
             };
             bench("CPU Test 1 Light", 1, 1, 0, 0);
             bench("CPU Test 2 Full ECO", 8, 8, 0, 0);
@@ -938,9 +950,31 @@ public:
         for (int& o : voiceOwner_) o = kNoOwner;
     }
 
+    // VOICE stand-in i of bus b (the order of the kVProxy0 block)
+    int busParam(int b, int i) const
+    {
+        if (i < kVP) return kBusVoice0 + b * kVP + i;                 i -= kVP;
+        if (i < kFEP) return kFEnv0 + b * kFEP + i;                   i -= kFEP;
+        if (i < kSP) return kStack0 + b * kSP + i;                    i -= kSP;
+        if (i < kLP) return kLfo0 + b * kLP + i;                      i -= kLP;
+        switch (i) { case 0: return kSpread0 + b; case 1: return kShape0 + b; case 2: return kAnalog0 + b; default: return kFModel0 + b; }
+    }
+    int editBus() const { const int b = getInt(kEditBus); return b < 0 ? 0 : (b >= kBuses ? kBuses - 1 : b); }
+    void syncVoiceProxies() { const int b = editBus(); for (int i = 0; i < kNProxy; ++i) psetq(kVProxy0 + i, get(busParam(b, i))); }
+    // presets: the stand-ins start equal to their EDIT BUS's own values (else loading one would write defaults over it)
+    void addProg(const char* name, std::vector<float> c)
+    {
+        if ((int)c.size() >= kNumParams)
+        { const int b = std::clamp((int)std::lround(c[kEditBus]), 0, kBuses - 1); for (int i = 0; i < kNProxy; ++i) c[kVProxy0 + i] = c[busParam(b, i)]; }
+        addProgram(name, std::move(c));
+    }
+
     void parameterChanged(int index, float plain) override
     {
         if (tlQuiet()) return;                                         // our own patch-state writes
+        if (index == kEditBus) { syncVoiceProxies(); touched_.fetch_or(1u << editBus()); return; }
+        if (index >= kVProxy0 && index < kVProxy0 + kNProxy)          // a VOICE control: through to the bus it shows
+        { const int b = editBus(); psetq(busParam(b, index - kVProxy0), plain); touched_.fetch_or(1u << b); return; }
         if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches) { patchControl(index, plain); return; }
         // A cable / colour / switch / depth / role written by the host (a saved state, automation): the side panel's
         // proxies follow at once, not at the worker's next pass - a state saved in between kept stale TYPE / ITEM
@@ -965,10 +999,20 @@ public:
         else if (index >= kSpread0 && index < kSpread0 + kBuses) b = index - kSpread0;
         else if (index >= kFEnv0 && index < kFEnv0 + kBuses * kFEP) b = (index - kFEnv0) / kFEP;
         if (b >= 0) touched_.fetch_or(1u << b);
+        if (b < 0)
+        {
+            if (index >= kLfo0 && index < kLfo0 + kBuses * kLP) b = (index - kLfo0) / kLP;
+            else if (index >= kShape0 && index < kShape0 + kBuses) b = index - kShape0;
+            else if (index >= kAnalog0 && index < kAnalog0 + kBuses) b = index - kAnalog0;
+            else if (index >= kFModel0 && index < kFModel0 + kBuses) b = index - kFModel0;
+        }
+        if (b >= 0 && b == editBus()) syncVoiceProxies();              // automation / a state: the VOICE page follows
     }
 
     bool formatValue(int index, float plain, std::string& out) override
     {
+        if (index >= kVProxy0 && index < kVProxy0 + kNProxy)         // a VOICE stand-in reads like the bus param it shows
+            return formatValue(busParam(editBus(), index - kVProxy0), plain, out);
         if (index == kDlFree)
         {
             const float ms = dlFreeMs(plain); char b[24];
@@ -2084,6 +2128,8 @@ private:
             const int role = j < kJacks ? getInt(kOutRole0 + j) : getInt(kInRole0 + j - kJacks);
             if (role != seenRole_) syncRoleProxies();
         }
+        for (int i = 0; i < kNProxy; ++i)                              // VOICE stand-ins: the host hears what they now show
+        { const float v = get(kVProxy0 + i); if (v != lastVProxy_[i]) { lastVProxy_[i] = v; notifyHostParameterChanged(kVProxy0 + i); } }
         static const int proxies[8] = { kPatchSel, kSelDepth, kSelMode, kSelColour, kJackTap, kUnpatch, kSelType, kSelItem };
         // A tap is reset to 0 at once (quietly); the host must hear the 0 too, or it still holds the tapped value and
         // ignores the next tap on the same jack / UNPATCH (Eugene 2026-12-07: could not re-patch LFO 1 after unpatching it).
@@ -2312,6 +2358,7 @@ private:
     int frozen_ = 0;
     std::atomic<unsigned> dLoops_{ 0 };
     int padNote_ = -1, padVoice_ = 0, editBus_ = 0;
+    float lastVProxy_[kNProxy] = {};                             // VOICE stand-ins as the host last heard them (worker)
     std::atomic<unsigned> touched_{ 0u };                  // buses whose VOICE / STACK params moved (any thread)
     unsigned char held_[128] = {};                        // per key: note-ons minus note-offs (0 = up)
     int heldCount_ = 0;
