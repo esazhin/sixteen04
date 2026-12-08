@@ -226,11 +226,14 @@ def make_ticks(path, semis):
                 d.line([x - 20, y, x + 20, y], fill=(150, 145, 138, 160))
     im.save(path)
 
-def glow(im, colour, radius=5):
-    """Soft halo under an RGBA image's opaque pixels."""
+def glow(im, colour, radius=5, soft=True):
+    """Halo under an RGBA image's opaque pixels. soft (Eugene 2026-12-07: "just a bit of it, to hint at the LED
+    character"): half the radius, a third of the strength. The SEQ page's own caps and top-row switches keep the full one."""
+    if soft: radius = max(1.5, radius * 0.5)
     a = im.split()[3].filter(ImageFilter.GaussianBlur(radius))
     halo = Image.new("RGBA", im.size, colour + (0,))
-    halo.putalpha(a.point(lambda v: min(255, int(v * 1.6))))
+    k = 0.55 if soft else 1.6
+    halo.putalpha(a.point(lambda v: min(255, int(v * k))))
     return Image.alpha_composite(halo, im)
 
 def make_cap(path, lit):
@@ -241,7 +244,7 @@ def make_cap(path, lit):
     if lit:
         d.rounded_rectangle(box, 3, fill=(70, 150, 255, 255), outline=(150, 200, 255, 255))
         d.rounded_rectangle([box[0] + 6, box[1] + 6, box[2] - 6, box[3] - 6], 2, fill=(200, 230, 255, 255))
-        im = glow(im, (47, 139, 255), 6)
+        im = glow(im, (47, 139, 255), 6, soft=False)
     else:
         d.rounded_rectangle(box, 3, fill=(222, 219, 212, 255), outline=(110, 110, 110, 255))
     d = ImageDraw.Draw(im)
@@ -265,7 +268,7 @@ def make_switch_strip(path, colour, lit, frames=3, clear=False):
         if lit:
             kd.rounded_rectangle([W // 2 - 7, y, W // 2 + 7, y + 15], 2, fill=colour + (255,), outline=(255, 255, 255, 200))
             kd.rounded_rectangle([W // 2 - 3, y + 4, W // 2 + 3, y + 11], 1, fill=(255, 255, 240, 255))
-            knob = glow(knob, colour, 4)
+            knob = glow(knob, colour, 4, soft=False)
         else:
             kd.rounded_rectangle([W // 2 - 7, y, W // 2 + 7, y + 15], 2, fill=(60, 22, 18, 255), outline=(110, 45, 36, 255))
             for k in range(3):
@@ -655,7 +658,7 @@ def led_window_strip(path, labels, w, h, fs, colour):
         fr = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
         d.rounded_rectangle([0, 0, w - 1, h - 1], 4, fill=(10, 6, 6, 255), outline=(78, 74, 70, 255), width=2)
         txt = Image.new("RGBA", (w, h), (0, 0, 0, 0)); td = ImageDraw.Draw(txt)
-        text_c(td, ((w - 14) / 2, (h - fs) / 2 - 4), t, font(fs), colour + (255,))
+        text_c(td, ((w - 14) / 2, (h - fs) / 2 - 2), t, font(fs), colour + (255,))
         fr = Image.alpha_composite(fr, glow(txt, colour, 3))
         d = ImageDraw.Draw(fr)
         ax, my = w - 11, h / 2
@@ -810,6 +813,9 @@ OUT_ROW0, OUT_ROWH = 136, 56                 # stage / bus rows; a page = two ro
 OUT_A, OUT_B, OUT_C = (24, 560), (572, 920), (932, 1256)      # section x ranges
 OUT_CELL_X, OUT_CELL_W, OUT_CELL_P = 84, 46, 50
 OUT_COLS = [(255, 176, 32), (86, 240, 106), (90, 160, 255)]
+# PAGES section: a 4-column grid (lamps 74 wide); row 1 = name | base window (columns 2-3) | LOCK, row 2 = CHAIN LANE USE MUTE
+OUT_PW = 74
+def out_pcol(k): return OUT_C[0] + 10 + k * (OUT_PW + 4)
 def out_row_y(r): return OUT_ROW0 + r * OUT_ROWH
 
 def make_out_images(o):
@@ -839,7 +845,8 @@ def make_out_images(o):
     for pg in range(PAGES):
         y = out_row_y(2 * pg)
         d.text((OUT_C[0] + 12, y + 2), f"PAGE {pg + 1}", font=font(16), fill=WHITE)
-    d.text((OUT_C[0] + 100, 110), "BASE NOTE", font=font(11), fill=GREY)
+        if pg: d.line([OUT_C[0] + 6, y - 7, OUT_C[1] - 6, y - 7], fill=(70, 66, 62), width=1)
+    d.text((out_pcol(1) + 2, 110), "BASE NOTE", font=font(11), fill=GREY)
     d.text((560, 56), "OUTPUTS", font=font(11), fill=ORANGE)
     notes = [("Tap a lamp: the bus of the stage's line 3 (lines 1 / 2 play buses 1 / 2).  Lit = that bus;  half lit = its notes play there;  red = shared with another part.", GREY),
              ("SET > OUTPUTS SEPARATE: bus n plays on output pair n.   VOICE off: MIDI only.", GREY)]
@@ -868,14 +875,14 @@ def make_out_images(o):
             st_.paste(fr, (0, 42 * f))
         st_.save(o(f"ocell{b}.png"))
     Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_on.png")); Image.new("RGBA", (OUT_CELL_W, 42), (0, 0, 0, 0)).save(o("ocellhit_off.png"))
+    # every lamp on OUT is square, like the STAGES > BUSES lamps (Eugene 2026-12-07)
     make_lamp(o, "omute", 58, 42, "", (230, 40, 30), square=True)
-    make_lamp(o, "ovoice", 74, 40, "VOICE", (86, 240, 106), fs=11)
-    make_lamp(o, "olock", 80, 36, "LOCK", (255, 176, 32), fs=12)
-    make_lamp(o, "ouse", 62, 36, "USE", (86, 240, 106), fs=11)
-    make_lamp(o, "opmute", 70, 36, "MUTE", (230, 40, 30), fs=11)
-    make_kit_switch(o("kit_lane.png"), ["CHAIN", "LANE"], (90, 160, 255))
-    make_lamp(o, "oport", 110, 34, "MIDI OUT", (86, 240, 106), fs=12)
-    make_lamp(o, "ovoices", 100, 34, "VOICES", (86, 240, 106), fs=12)
+    make_lamp(o, "ovoice", 74, 40, "VOICE", (86, 240, 106), square=True, fs=11)
+    for key, lab, col in (("olock", "LOCK", (255, 176, 32)), ("ouse", "USE", (86, 240, 106)), ("opmute", "MUTE", (230, 40, 30)),
+                          ("oplane0", "CHAIN", ORANGE), ("oplane1", "LANE", BLUE)):
+        make_lamp(o, key, OUT_PW, 36, lab, col, square=True, fs=12)
+    make_lamp(o, "oport", 110, 34, "MIDI OUT", (86, 240, 106), square=True, fs=12)
+    make_lamp(o, "ovoices", 100, 34, "VOICES", (86, 240, 106), square=True, fs=12)
     def strip(path, labels, w, h, fs):
         st = Image.new("RGBA", (w, h * len(labels)), (0, 0, 0, 0)); d = ImageDraw.Draw(st)
         for k, t in enumerate(labels):
@@ -887,11 +894,11 @@ def make_out_images(o):
             d.polygon([(ax - 4, my + 3), (ax + 4, my + 3), (ax, my + 8)], fill=ORANGE + (255,))
         st.save(path)
     led_window_strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15, LED_GREEN)
-    led_window_strip(o("pbase_led.png"), [note_name(n) for n in range(12, 85)], 108, 36, 18, LED_BLUE)
+    led_window_strip(o("pbase_led.png"), [note_name(n) for n in range(12, 85)], 2 * OUT_PW + 4, 36, 18, LED_BLUE)
 
 def out_tab(local_defs):
     local_defs.append({"key": "hsliderLed2", "value": hslider_slot(108, 36, "hsl_led_track.png", "hsl_led_thumb2.png")})   # (0, 1, 3: fader_defs)
-    local_defs.append({"key": "vbPBaseLed", "value": value_box("pbase_led.png", 73, 108, 36)})
+    local_defs.append({"key": "vbPBaseLed", "value": value_box("pbase_led.png", 73, 2 * OUT_PW + 4, 36)})
     kids = [entry("background", "Image", image("bg_out.png"), (0, 0, 1280, 628))]
     for st in range(8):
         y = out_row_y(st)
@@ -910,14 +917,16 @@ def out_tab(local_defs):
                           (OUT_B[0] + 164, y + 39, 108, 11)))
     for pg in range(PAGES):
         y = out_row_y(2 * pg)
-        vbox(kids, f"page {pg} base", "vbPBaseLed", P_PBASE + pg, (OUT_C[0] + 100, y + 2, 108, 36))
-        kids.append(button(f"page {pg} lock", P_PLOCK + pg, 1, 1, "olock", (OUT_C[0] + 224, y + 2, 80, 36)))
+        vbox(kids, f"page {pg} base", "vbPBaseLed", P_PBASE + pg, (out_pcol(1), y + 2, 2 * OUT_PW + 4, 36))
+        kids.append(button(f"page {pg} lock", P_PLOCK + pg, 1, 1, "olock", (out_pcol(3), y + 2, OUT_PW, 36)))
         kids.append(entry(f"page {pg} range", "Label", {"version": 1, "textStyle": text_style(20, "ffc8c4bc", "SemiBold", "left verticallyCentred"),
                                                         "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_PRANGE + pg}"},
                           (OUT_C[0] + 12, y + 22, 86, 20)))
-        kit_switch(kids, f"page {pg} lane", P_PAGELANE + pg, OUT_C[0] + 100, y + 44, "kit_lane.png", 2)   # CHAIN / LANE
-        kids.append(button(f"page {pg} use", P_PUSE + pg, 1, 1, "ouse", (OUT_C[0] + 224, y + OUT_ROWH - 6, 62, 30)))
-        kids.append(button(f"page {pg} mute", P_PMUTE + pg, 1, 1, "opmute", (OUT_C[0] + 224, y + OUT_ROWH + 26, 70, 30)))
+        y2 = y + OUT_ROWH + 2
+        for k in range(2):                                # CHAIN / LANE (one of two), then USE, MUTE: one row, four columns
+            kids.append(button(f"page {pg} lane {k}", P_PAGELANE + pg, k, 2, f"oplane{k}", (out_pcol(k), y2, OUT_PW, 36)))
+        kids.append(button(f"page {pg} use", P_PUSE + pg, 1, 1, "ouse", (out_pcol(2), y2, OUT_PW, 36)))
+        kids.append(button(f"page {pg} mute", P_PMUTE + pg, 1, 1, "opmute", (out_pcol(3), y2, OUT_PW, 36)))
     vbox(kids, "outputs", "vbOutModeS", P_OUTMODE, (630, 46, 130, 34))
     kids.append(button("midi out", P_PORT, 1, 1, "oport", (800, 46, 110, 34)))
     kids.append(button("voices", P_VOICE, 1, 1, "ovoices", (940, 46, 100, 34)))
@@ -1168,8 +1177,8 @@ def patch_controls_side():
                                         "handleName": f"WithPrefix[]/Parameter {P_PATCHSEL}"}, (X, SP["sel"], 226, 24)))
     kids.append(entry("info", "Label", {"version": 1, "textStyle": text_style(13, "fff05a1e", "SemiBold", "left verticallyCentred"), "type": "Value",
                                          "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (X, SP["sel"] + 24, 226, 20)))
-    for k, P_ in enumerate((P_SELTYPE, P_SELITEM)):       # the selected jack's role: tap a box, turn the encoder
-        kids += role_box(k, P_, X + 116 * k, SP["role"] + 14)
+    (w0, f0), (w1, f1) = ROLE_BOXES["side"]              # the selected jack's role: tap a box, turn the encoder
+    kids += role_box(0, P_SELTYPE, X, SP["role"] + 14, f0, w0) + role_box(1, P_SELITEM, X + w0 + 6, SP["role"] + 14, f1, w1)
     kids.append(entry("depth", "hsliderLed0", {"version": 1, "handleName": "Data"}, (X, SP["depth"] + 14, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(16, "ffffffff", "SemiBold", "left verticallyCentred"),
@@ -1182,13 +1191,16 @@ def patch_controls_side():
     kids.append(button("unpatch", P_UNPATCH, 1, 1, "unpatch", (X, SP["unpatch"], 218, 32)))
     return kids
 
-def role_box(k, P_, x, y, fs=13):
-    return [entry(f"role box {k}", "tapBox", {"version": 1, "handleName": "Data"}, (x, y, 108, 36), focus="Yes",
+def role_box(k, P_, x, y, fs=13, w=108):
+    return [entry(f"role box {k}", f"tapBox{w}", {"version": 1, "handleName": "Data"}, (x, y, w, 36), focus="Yes",
                   remap=[{"key": "Data", "value": f"Parameter {P_}"}]),
             entry(f"role text {k}", "Label", {"version": 1, "textStyle": text_style(fs, "ffffb020", "SemiBold"), "type": "Value",
-                                              "handleName": f"WithPrefix[]/Parameter {P_}"}, (x + 4, y, 86, 36))]
+                                              "handleName": f"WithPrefix[]/Parameter {P_}"}, (x + 3, y, w - 16, 36))]
 
-TS = {"sel": 24, "type": 264, "item": 380, "depth": 496, "switch": 668, "colour": 808, "showsw": 890, "unpatch": 1080}   # top strip x
+TS = {"sel": 24, "type": 262, "item": 410, "depth": 542, "switch": 704, "colour": 842, "showsw": 922, "unpatch": 1090}   # top strip x
+# TYPE / ITEM boxes sized to their longest text (Eugene 2026-12-07: "too much space around the text and the text is small"):
+# TYPE "FILTER MODE", ITEM "S8 TRANSP". (x key, width, font size) per layout
+ROLE_BOXES = {"top": ((142, 24), (124, 24)), "side": ((122, 20), (98, 20))}
 TS_Y = 58
 def patch_controls_top():
     """MPC: the selected jack's controls in one strip above a full-width bay (captions drawn on bg_patch.png)."""
@@ -1197,7 +1209,8 @@ def patch_controls_top():
                                         "handleName": f"WithPrefix[]/Parameter {P_PATCHSEL}"}, (TS["sel"], Y - 4, 232, 22)))
     kids.append(entry("info", "Label", {"version": 1, "textStyle": text_style(15, "fff05a1e", "SemiBold", "left verticallyCentred"), "type": "Value",
                                          "handleName": f"WithPrefix[]/Parameter {P_PATCHINFO}"}, (TS["sel"], Y + 18, 232, 20)))
-    kids += role_box(0, P_SELTYPE, TS["type"], Y, 17) + role_box(1, P_SELITEM, TS["item"], Y, 17)
+    (w0, f0), (w1, f1) = ROLE_BOXES["top"]
+    kids += role_box(0, P_SELTYPE, TS["type"], Y, f0, w0) + role_box(1, P_SELITEM, TS["item"], Y, f1, w1)
     kids.append(entry("depth", "hsliderLed0", {"version": 1, "handleName": "Data"}, (TS["depth"], Y, 108, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(18, "ffffffff", "SemiBold", "left verticallyCentred"),
@@ -1208,8 +1221,8 @@ def patch_controls_top():
     kids.append(entry("colour", "Image", image("swatches.png", 16, f"Parameter {P_SELCOLOUR}"), (TS["colour"], Y, 72, 36)))
     kids.append(entry("colour tap", "tapArea", {"version": 1, "handleName": "Data"}, (TS["colour"], Y, 72, 36), focus="Yes",
                       remap=[{"key": "Data", "value": f"Parameter {P_SELCOLOUR}"}]))
-    kids.append(button("show switches", P_SHOWSW, 1, 1, "showsw_s", (TS["showsw"], Y, 180, 36)))
-    kids.append(button("unpatch", P_UNPATCH, 1, 1, "unpatch_s", (TS["unpatch"], Y, 176, 36)))
+    kids.append(button("show switches", P_SHOWSW, 1, 1, "showsw_s", (TS["showsw"], Y, 160, 36)))
+    kids.append(button("unpatch", P_UNPATCH, 1, 1, "unpatch_s", (TS["unpatch"], Y, 156, 36)))
     return kids
 
 PANEL_X = 1036
@@ -1222,11 +1235,12 @@ def patch_defs(local_defs):
     local_defs.append({"key": "roleTap", "value": component([entry("area", "Image", image("tap_clear.png"), (0, 0, 72, 17))],
                                                             [action(PL["role_tap"], "Show Overlay", "Data", ROLE_POPUP),
                                                              action("Enter Pressed", "Show Overlay", "Data", ROLE_POPUP)])})
-    for key, img in (("tapBox", "role_box.png"), ("tapArea", "tap_clear.png")):
+    widths = sorted({w for (w, _f) in ROLE_BOXES["top"] + ROLE_BOXES["side"]})
+    for key, img, w in [(f"tapBox{w}", f"role_box{w}.png", w) for w in widths] + [("tapArea", "tap_clear.png", 108)]:
         foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
-                                       "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, 108, 36))
+                                       "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, w, 36))
         foc["bounds"]["whenVisible"] = "WhenFocussed"
-        local_defs.append({"key": key, "value": component([entry("box", "Image", image(img), (0, 0, 108, 36)), foc],
+        local_defs.append({"key": key, "value": component([entry("box", "Image", image(img), (0, 0, w, 36)), foc],
                                                            [action("Mouse Down", "Show Overlay", "Data", "knob overlay"),
                                                             action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])})
     menu = Obj([("version", 1), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
@@ -1337,7 +1351,7 @@ def make_patch_images(o):
     strip.save(o("colview.png"))
     Image.new("RGBA", (72, 42), (0, 0, 0, 0)).save(o("tap_clear.png"))
     make_lamp(o, "showsw", 218, 32, "SHOW SWITCHES", (255, 176, 32), fs=13)
-    make_lamp(o, "showsw_s", 180, 36, "SHOW SWITCHES", (255, 176, 32), fs=13)
+    make_lamp(o, "showsw_s", 160, 36, "SHOW SWITCHES", (255, 176, 32), fs=13)
     for m, lab in enumerate(("N", "H", "T")):
         make_lamp(o, f"pmode{m}", 70, 32, lab, (255, 176, 32), fs=15)
         make_lamp(o, f"pmode{m}s", 40, 36, lab, (255, 176, 32), fs=14)
@@ -1354,11 +1368,13 @@ def make_patch_images(o):
         d.polygon([(59, y + 15), (67, y + 15), (63, y + 10)], fill=ORANGE + (255,)); d.polygon([(59, y + 21), (67, y + 21), (63, y + 26)], fill=ORANGE + (255,))
     strip.save(o("swatches.png"))
     make_lamp(o, "unpatch", 218, 32, "UNPATCH", (230, 40, 30), square=True, fs=14)
-    make_lamp(o, "unpatch_s", 176, 36, "UNPATCH", (230, 40, 30), square=True, fs=14)
-    im = Image.new("RGBA", (108, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)   # TYPE / ITEM: an LED window (text: a Label)
-    d.rounded_rectangle([0, 0, 107, 35], 4, fill=(10, 6, 6, 255), outline=(78, 74, 70, 255), width=2)
-    d.polygon([(93, 15), (101, 15), (97, 10)], fill=ORANGE + (255,)); d.polygon([(93, 21), (101, 21), (97, 26)], fill=ORANGE + (255,))
-    im.save(o("role_box.png"))
+    make_lamp(o, "unpatch_s", 156, 36, "UNPATCH", (230, 40, 30), square=True, fs=14)
+    for w in sorted({w for (w, _f) in ROLE_BOXES["top"] + ROLE_BOXES["side"]}):   # TYPE / ITEM: LED windows (text: a Label)
+        im = Image.new("RGBA", (w, 36), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+        d.rounded_rectangle([0, 0, w - 1, 35], 4, fill=(10, 6, 6, 255), outline=(78, 74, 70, 255), width=2)
+        ax = w - 9
+        d.polygon([(ax - 4, 15), (ax + 4, 15), (ax, 10)], fill=ORANGE + (255,)); d.polygon([(ax - 4, 21), (ax + 4, 21), (ax, 26)], fill=ORANGE + (255,))
+        im.save(o(f"role_box{w}.png"))
 
 def fader_defs(local_defs):
     for gi in range(len(GROUP_COLOURS)):
@@ -1656,7 +1672,7 @@ def main():
             im = Image.new("RGBA", (44, 22), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
             d.rounded_rectangle([6, 2, 37, 19], 8, fill=(255, 42, 26, 255) if on else (40, 14, 12, 255),
                                 outline=(255, 140, 120, 255) if on else (110, 45, 36, 255))
-            if on: im = glow(im, (255, 42, 26), 3); d = ImageDraw.Draw(im)
+            if on: im = glow(im, (255, 42, 26), 3, soft=False); d = ImageDraw.Draw(im)
             text_c(d, (22, 4), str(i + 1), font(11), (255, 255, 255, 255) if on else (200, 150, 140, 255))
             im.save(o(f"num{i+1}_{'on' if on else 'off'}.png"))
     for q, semis in QUANT_SEMIS.items():
