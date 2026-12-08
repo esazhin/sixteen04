@@ -361,12 +361,33 @@ PANEL_LABELS = {"order": ["FW", "BW", "RND", "OSC"], "wave": ["SIN", "TRI", "SAW
                 "follow": ["OFF", "HOLD", "GATE"], "mode": ["CHAIN", "LANE"], "pages": ["1", "2", "3", "4"]}
 knob_strip = lambda img, p, frames=3: {"version": 4, "knobType": "FilmStrip", "filmStrip": img, "numFrames": frames, "invert": False,
                                        "dragOrientation": "Vertical", "handleName": f"Parameter {p}"}
+# Switch sliders sit inside a custom component whose Mouse Down is "Q-Link": touching a switch brings its Q-Link bank
+# under the knobs (Eugene 2026-12-08: on SET only the hardware button moved the bank). One definition per size.
+TAPSW_DEFS = {}
+def tapsw_entry(name, p, rect, hide, vertical):
+    w, h = round(rect[2]), round(rect[3])
+    key = f"tapSw{'V' if vertical else 'H'}{w}x{h}"
+    if key not in TAPSW_DEFS:
+        sl = entry("switch", "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical" if vertical else "Horizontal",
+                                        "thumbImage": "sw_thumb_clear.png" if vertical else "sw_thumb_clear_h.png",
+                                        "thumbTrackVisible": False, "revealedImage": "", "handleName": "Data"}, (0, 0, w, h), focus="Yes")
+        TAPSW_DEFS[key] = component([sl], [action("Mouse Down", "Q-Link", "Data")])
+    return entry(name, key, {"version": 1, "handleName": "Data"}, rect, focus="Yes", hide=hide,
+                 remap=[{"key": "Data", "value": f"Parameter {p}"}])
+
+def qlink_area(name, p, rect):
+    """an invisible area (under the controls) whose touch selects the Q-Link bank holding parameter p"""
+    key = f"qlArea{round(rect[2])}x{round(rect[3])}"
+    if key not in TAPSW_DEFS:
+        TAPSW_DEFS[key] = component([entry("area", "Image", image("tap_clear.png"), (0, 0, round(rect[2]), round(rect[3])))],
+                                    [action("Mouse Down", "Q-Link", "Data")])
+    return entry(name, key, {"version": 1, "handleName": "Data"}, rect, remap=[{"key": "Data", "value": f"Parameter {p}"}])
+
 def tap_switch(name, p, rect, hide):
     """An invisible vertical slider over a 3-position switch: a tap jumps to the position touched (top / middle /
     bottom), a drag slides through them (Eugene 2026-12-06: the knob drag needed ~63 px per position, so a short
     flick did nothing). The film-strip knob under it only shows the position."""
-    return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Vertical", "thumbImage": "sw_thumb_clear.png",
-                                  "thumbTrackVisible": False, "revealedImage": "", "handleName": f"Parameter {p}"}, rect, focus="Yes", hide=hide)
+    return tapsw_entry(name, p, rect, hide, True)
 STAGE_CTL = [(0, 60, "copy"), (66, 56, "rnd"), (128, 62, "alone"), (196, 76, "len"), (278, 56, "mute")]   # x offset, width, kind (under each stage)
 STAGE_CTL_W = 334
 
@@ -404,7 +425,7 @@ def value_box(img, frames, w, h):
     foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffffff",
                                    "backgroundInset": 0.0, "outlineThickness": 2.0}, (0, 0, w, h))
     foc["bounds"]["whenVisible"] = "WhenFocussed"
-    return component([val, foc], [action("Mouse Down", "Show Overlay", "Data", "knob overlay"),
+    return component([val, foc], [action("Mouse Down", "Show Overlay", "Data", "knob overlay"), action("Mouse Down", "Q-Link", "Data"),
                                   action("Enter Pressed", "Show Overlay", "Data", "knob overlay")])
 
 def vbox(kids, name, kind, p, rect, hide=None):
@@ -677,8 +698,7 @@ def make_hswitch(path, labels, colours, w):
 
 def tap_switch_h(name, p, rect):
     """the horizontal twin of tap_switch: an invisible slider, a tap jumps to the position touched, a drag slides"""
-    return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Horizontal", "thumbImage": "sw_thumb_clear_h.png",
-                                  "thumbTrackVisible": False, "revealedImage": "", "handleName": f"Parameter {p}"}, rect, focus="Yes")
+    return tapsw_entry(name, p, rect, None, False)
 
 def kit_switch(kids, name, p, x, y, img, n, hide=None):
     """x, y = the switch's top left. The picture follows the value; an invisible slider over it takes taps (jump to the
@@ -828,6 +848,9 @@ def set_tab(local_defs):
     for key, frames in (("kit_div", len(DIVS)), ("kit_key", 61), ("kit_padbus", 9)):
         local_defs.append({"key": "vb_" + key, "value": value_box(key + ".png", frames, *SET_WIN)})
     kids = [entry("background", "Image", image("bg_set.png"), (0, 0, 1280, 628))]
+    for r, row in enumerate(SET_QL):                  # a touch anywhere in a section: its Q-Link bank (under the controls)
+        _nm, _col, x0, x1 = SET_SECT[r]
+        kids.append(qlink_area(f"section {r}", row[0], (x0, SET_Y0, x1 - x0, SET_Y1 - SET_Y0)))
     for kind, p, name, sec, dx, row, img in SET_ITEMS:
         x, y = set_item_xy(sec, dx, row)
         if kind == "fader":
@@ -1817,6 +1840,7 @@ def main():
     kov = component([entry("overlay", "KnobOverlay", knob, (0, 0, 1280, 800), focus="Yes")])
     kov["ignoreMousePresses"] = True
     local_defs.append({"key": "knob overlay", "value": kov})
+    local_defs += [{"key": k, "value": v} for k, v in TAPSW_DEFS.items()]
     tui = {"pageData": {"version": 1,
                         "componentDefinitions": {"version": 2, "importFiles": [], "localComponentDefinitions": local_defs},
                         "replacementStrings": replacement_strings(),
