@@ -1987,7 +1987,8 @@ private:
         int best = 0; for (int c = 1; c < kColours; ++c) if (used[c] < used[best]) best = c;   // the first unused, else the least used
         return best;
     }
-    void say(const std::string& m) { std::lock_guard<std::mutex> lk(msgMu_); patchMsg_ = m; ++msgSeq_; }
+    static constexpr size_t kMsgMax = 31;   // the SDK hands the MPC at most 31 characters of a value text (mpc_plugin.h kStr)
+    void say(const std::string& m) { std::lock_guard<std::mutex> lk(msgMu_); patchMsg_ = m.substr(0, kMsgMax); ++msgSeq_; }
     void syncProxies()
     {
         const int in = selIn();
@@ -2005,16 +2006,16 @@ private:
     void connect(int out, int in)
     {
         const std::string a = colName(true, out), b = colName(false, in);
-        if (cableOf(in) == out) { say(a + " -> " + b + " is already patched."); return; }
-        int col = -1; std::string how = "patched";
+        if (cableOf(in) == out) { say(a + " -> " + b + " already"); return; }
+        int col = -1; std::string how = "patched";            // (every message <= kMsgMax: the MPC shows 31 characters)
         const int old = cableFrom(out);                       // one cable per jack: an OUT's cable moves
-        if (old >= 0) { col = getInt(kCableCol0 + old); psetq(kCable0 + old, -1.0f); how = "moved from " + colName(false, old); }
+        if (old >= 0) { col = getInt(kCableCol0 + old); psetq(kCable0 + old, -1.0f); how = "moved"; }
         const int prev = cableOf(in);                         // ... and an IN's old cable comes out
-        if (prev >= 0) how += "  (" + colName(true, prev) + " unplugged)";
+        if (prev >= 0 && old < 0) how = "replaced";
         if (col < 0) col = freeColour();
         psetq(kCable0 + in, (float)out); psetq(kCableCol0 + in, (float)col);
         if (get(kDepth0 + in) == 0.0f) psetq(kDepth0 + in, 25.0f);   // a cable into a closed DEPTH would do nothing
-        say(a + " -> " + b + "  " + how + ".");
+        say(a + " -> " + b + " " + how);
     }
     void patchControl(int index, float plain)
     {
@@ -2032,22 +2033,22 @@ private:
                 {
                     const int m = (getInt(kColMode0 + col) + 1) % 3;
                     psetq(kColMode0 + col, (float)m);
-                    say("Column " + std::to_string(col + 1) + ": " + colName(true, col) + " / " + colName(false, col) + "  ->  " + "NHT"[m] + (m == kModeN ? "  (normal)" : m == kModeH ? "  (half-normal)" : "  (thru)"));
+                    say("Column " + std::to_string(col + 1) + ": " + "NHT"[m] + (m == kModeN ? " (normal)" : m == kModeH ? " (half-normal)" : " (thru)"));
                 }
-                else say("Column " + std::to_string(col + 1) + " selected - tap it again to switch  N  /  H  /  T.");
+                else say("Column " + std::to_string(col + 1) + ": tap for N/H/T");
                 psetq(kPatchSel, (float)j);
                 armed_ = -1; syncProxies(); patchDirty_.store(true);
                 return;
             }
             psetq(kPatchSel, (float)j);
-            if (armed_ < 0) { armed_ = j; say(colName(isOut, j % kJacks) + " picked  -  now SELECT AN " + (isOut ? "IN" : "OUT") + "     (tap another " + (isOut ? "OUT" : "IN") + " to cancel)"); }
+            if (armed_ < 0) { armed_ = j; say(colName(isOut, j % kJacks) + (isOut ? " picked: tap an IN" : " picked: tap an OUT")); }
             else if ((armed_ < kJacks) == isOut) { armed_ = -1; say("Cancelled - nothing patched."); }
             else { const int out = isOut ? j : armed_, in = (isOut ? armed_ : j) - kJacks; armed_ = -1; connect(out, in); }
             syncProxies();
         }
         else if (index == kPatchSel) syncProxies();           // restored by a preset / saved state
         else if (index == kShowSwitches)
-        { armed_ = -1; say(v ? "SWITCHES: tap a column, tap again for  N  /  H  /  T.   Turn SHOW SWITCHES off to patch." : "Tap an OUT or an IN to patch."); }
+        { armed_ = -1; say(v ? "Tap a column: N / H / T" : "Tap an OUT or an IN to patch."); }
         else if (index == kSelType || index == kSelItem)
         {
             const int j = getInt(kPatchSel); const bool o = j < kJacks;
@@ -2059,7 +2060,7 @@ private:
             psetq(rp, (float)(g[t].first + item));
             psetq(kSelType, (float)t); psetq(kSelItem, (float)item);
             seenRole_ = g[t].first + item;
-            say((o ? "OUT " : "IN ") + std::to_string(j % kJacks + 1) + " is now " + colName(o, j % kJacks) + ".");
+            say((o ? "OUT " : "IN ") + std::to_string(j % kJacks + 1) + " is now " + colName(o, j % kJacks));
         }
         else if (index == kSelDepth) { psetq(kDepth0 + selIn(), plain); seenDepth_ = plain; }
         else if (index == kSelMode) { psetq(kColMode0 + getInt(kPatchSel) % kJacks, (float)v); seenMode_ = v; }
@@ -2072,7 +2073,7 @@ private:
         {
             psetq(kUnpatch, 0.0f); tapSeq_.fetch_add(1);
             const int in = selIn(), c = cableOf(in);
-            if (c >= 0) { psetq(kCable0 + in, -1.0f); say("Unpatched " + colName(true, c) + " -> " + colName(false, in) + "."); }
+            if (c >= 0) { psetq(kCable0 + in, -1.0f); say(colName(true, c) + " -> " + colName(false, in) + " removed"); }
             else say("Nothing to unpatch here.");
             armed_ = -1; syncProxies();
         }
@@ -2083,7 +2084,7 @@ private:
         const int j = getInt(kPatchSel), k = j % kJacks;
         const int role = j < kJacks ? getInt(kOutRole0 + k) : getInt(kInRole0 + k);
         const bool soon = j < kJacks ? (role >= 32 && role < 64) : (role >= kDPages && role < kDMode);   // pages / stages: wired next update
-        return infoBase(j, k) + (soon ? "  (next update)" : "");
+        return infoBase(j, k) + (soon ? " (soon)" : "");
     }
     std::string infoBase(int j, int k) const
     {
@@ -2313,7 +2314,12 @@ private:
                 // reopened every 500 ms (Eugene 2026-12-05). Instead flip the two diagnostic params, only when their
                 // text changed, so just those labels re-read their text.
                 bool changed;
-                { std::lock_guard<std::mutex> lk(diagMu_); changed = diagXport_ != x || diagSteps_ != st; diagXport_ = x; diagSteps_ = st; }
+                char xs[40], ss[40];                          // the SET STATUS lines: <= 31 characters (the MPC's limit)
+                std::snprintf(xs, sizeof xs, "%s %.0f bpm  CPU %.0f%% pk %.0f%%", dPlaying_.load() ? "PLAY" : "STOP", dBpm_.load(), cavg, cpk / 10.0);
+                std::snprintf(ss, sizeof ss, "%s  %s/bus  voices %d", getInt(kQuality) ? "HQ" : "ECO",
+                              kVoiceCapNames[std::min(2, std::max(0, getInt(kMaxVoices)))], cvo);
+                xs[kMsgMax] = ss[kMsgMax] = 0;
+                { std::lock_guard<std::mutex> lk(diagMu_); changed = diagXport_ != xs || diagSteps_ != ss; diagXport_ = xs; diagSteps_ = ss; }
                 if (changed)
                     for (int d : { (int)kDiagXport, (int)kDiagSteps }) { set(d, getInt(d) ? 0.0f : 1.0f); notifyHostParameterChanged(d); }
                 {

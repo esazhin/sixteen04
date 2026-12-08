@@ -31,6 +31,8 @@ g++ -std=c++17 -O0 $INC4 param_ranges.cpp -o "$OUT/param_ranges" -ldl -lpthread 
 EXT=../desktop/external
 g++ -std=c++20 -O0 -DSIXTEEN04_DESKTOP=1 -DSIXTEEN04_HQ=1 -I$EXT/sst-basic-blocks/include -I$EXT/sst-filters/include -I$EXT/sst-waveshapers/include \
     -I$EXT/sst-effects/include -I ../desktop $INC4 param_ranges.cpp -o "$OUT/param_ranges_d" -ldl -lpthread && "$OUT/param_ranges_d" > "$OUT/ranges_d.txt"
+g++ -std=c++17 -O1 $INC4 textlen_test.cpp -o "$OUT/textlen_test" -ldl -lpthread
+echo "== 04 texts fit the MPC (31 chars)"; "$OUT/textlen_test" | tail -1
 echo "== 04 skin menus (MPC / desktop)"
 python3 check_skin_lists.py "$OUT/ranges.txt" ../plugins/Sixteen04/skins && python3 check_skin_lists.py "$OUT/ranges_d.txt" ../desktop/skin_desktop
 g++ -std=c++17 -O1 $INC4 edit_test.cpp -o "$OUT/edit_test" -ldl -lpthread

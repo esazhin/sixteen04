@@ -945,6 +945,45 @@ def make_out_images(o):
     led_window_strip(o("outmode_strip.png"), ["MIX", "SEPARATE"], 130, 34, 15, LED_GREEN)
     led_window_strip(o("pbase_led.png"), [note_name(n) for n in range(12, 85)], 2 * OUT_PW + 4, 36, 18, LED_BLUE)
 
+# ---- MENU TEST (temporary, 2026-12-08): which wiring makes the MPC's MenuOverlay list its items? OUT pressed twice.
+# A = our PATCH role tap (one tap -> menu); B = the SDK generator's own menu control (generic slider + focus; tap =
+# select, double tap -> menu); C = B opened by one tap. Each on IN ROLE 1 (int, not automatable, 104 names) and on
+# VOICE EDIT BUS (choice, automatable, 8 names).
+MT_COLS = [(160, "IN ROLE 1", None), (720, "EDIT BUS", None)]
+MT_ROWS = [(90, "A  one tap (PATCH today)"), (250, "B  SDK control: double tap"), (410, "C  SDK control: one tap")]
+def make_menutest_images(o):
+    im = Image.new("RGB", (1280, 628), PANEL); d = ImageDraw.Draw(im)
+    d.rectangle([10, 8, 1270, 620], outline=ORANGE, width=2)
+    d.text((24, 16), "MENU TEST  -  tap each box; tell Claude which ones list their items", font=font(18), fill=WHITE)
+    for x, t, _p in MT_COLS: d.text((x, 58), t, font=font(16), fill=ORANGE)
+    for y, t in MT_ROWS:
+        d.text((24, y + 40), t.split("  ")[0], font=font(28), fill=ORANGE)
+        d.text((24, y + 80), t.split("  ", 1)[1], font=font(11), fill=GREY)
+    for x, _t, _p in MT_COLS:
+        y = MT_ROWS[0][0]; d.rounded_rectangle([x, y + 20, x + 278, y + 87], 6, outline=WHITE, width=2)
+        text_c(d, (x + 139, y + 42), "TAP HERE", font(18), WHITE)
+    im.save(o("bg_menutest.png"))
+
+def menutest_tab(local_defs):
+    foc = entry("focus", "Focus", {"version": 1, "backgroundColour": "19ffffff", "outlineColour": "ffffb020",
+                                   "backgroundInset": 4.0, "outlineThickness": 1.0}, (0, 0, 278, 107))
+    foc["bounds"]["whenVisible"] = "WhenFocussed"
+    bar = entry("slider", "Slider", {"version": 1, "handleName": "Data"}, (15, 15, 248, 77))
+    sdk_acts = [action("Mouse Down", "Q-Link", "Data"), action("Double Click", "Show Overlay", "Data", "menu overlay"),
+                action("Enter Pressed", "Show Overlay", "Data", "menu overlay")]
+    one_acts = [action("Mouse Down", "Show Overlay", "Data", "menu overlay"), action("Enter Pressed", "Show Overlay", "Data", "menu overlay")]
+    local_defs.append({"key": "mtSdk", "value": component([foc, bar], sdk_acts)})
+    local_defs.append({"key": "mtOne", "value": component([foc, bar], one_acts)})
+    kids = [entry("background", "Image", image("bg_menutest.png"), (0, 0, 1280, 628))]
+    for x, t, _p in MT_COLS:
+        p = P_INROLE0 if t == "IN ROLE 1" else P_EDITBUS
+        remap = [{"key": "Data", "value": f"Parameter {p}"}]
+        kids.append(entry(f"mt A {t}", "roleTap", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[0][0] + 20, 278, 67), focus="Yes", remap=remap))
+        kids.append(entry(f"mt B {t}", "mtSdk", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[1][0], 278, 107), focus="Yes", remap=remap))
+        kids.append(entry(f"mt C {t}", "mtOne", {"version": 1, "handleName": "Data"}, (x, MT_ROWS[2][0], 278, 107), focus="Yes", remap=remap))
+    return {"version": 1, "tabName": "MENU TEST", "fnKeyIndex": 4, "fnKeySubIndex": 1,
+            "componentDefinition": component(kids, colour="ff121112"), "qlinkBoundsData": []}
+
 def out_tab(local_defs):
     local_defs.append({"key": "hsliderLed2", "value": hslider_slot(108, 36, "hsl_led_track.png", "hsl_led_thumb2.png")})   # (0, 1, 3: fader_defs)
     local_defs.append({"key": "vbPBaseLed", "value": value_box("pbase_led.png", 73, 2 * OUT_PW + 4, 36)})
@@ -1660,6 +1699,7 @@ def main():
                        ("key", [note_name(n) for n in range(24, 85)])):
         value_strip(o(f"set_{nm}.png"), labels, 260, 48, 21)                # the SET page's value boxes
     make_set_kit_images(o); led_hslider_art(o)
+    if not DESKTOP: make_menutest_images(o)
     value_strip(o("pbase_strip.png"), [note_name(n) for n in range(12, 85)], 108, 36, 17)
     value_strip(o("div_strip.png"), DIVS, 108, 36, 17)
     value_strip(o("slen_strip.png"), DIVS, 76, 24, 13)
@@ -1737,7 +1777,7 @@ def main():
     make_patch_images(o)
     make_out_images(o)
     patch_defs(local_defs)
-    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
+    tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)] + ([] if DESKTOP else [menutest_tab(local_defs)])
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])
