@@ -624,6 +624,29 @@ def make_kit_switch(path, labels, colour):
         strip.paste(fr, (0, f * SWK_H))
     strip.save(path)
 
+NHT_COLOURS = [(47, 139, 255), (250, 205, 40), (255, 42, 26)]   # N blue, H yellow, T red (Eugene 2026-12-07)
+SWC_W, SWC_H, SWC_X = 132, 36, [22, 66, 110]                     # the PATCH SWITCH: horizontal, N | H | T
+def make_nht_switch(path):
+    """PATCH SWITCH: the SEQ top row's lit sliding switch lying on its side (Eugene 2026-12-07: horizontal, saves
+    height): N left, H middle, T right (the slider's right end = the highest value); the cap's colour = the position."""
+    strip = Image.new("RGBA", (SWC_W, SWC_H * 3), (0, 0, 0, 0))
+    for f in range(3):
+        fr = Image.new("RGBA", (SWC_W, SWC_H), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
+        d.rounded_rectangle([6, 3, SWC_W - 7, 19], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
+        for v in range(3): text_c(d, (SWC_X[v], 21), "NHT"[v], font(11), (WHITE if v == f else DIM) + (255,))
+        x, col = SWC_X[f], NHT_COLOURS[f]
+        knob = Image.new("RGBA", (SWC_W, SWC_H), (0, 0, 0, 0)); kd = ImageDraw.Draw(knob)
+        kd.rounded_rectangle([x - 9, 4, x + 9, 18], 2, fill=col + (255,), outline=(255, 255, 255, 200))
+        kd.rounded_rectangle([x - 4, 8, x + 4, 14], 1, fill=(255, 255, 240, 255))
+        fr = Image.alpha_composite(fr, glow(knob, col, 4))
+        strip.paste(fr, (0, f * SWC_H))
+    strip.save(path)
+
+def tap_switch_h(name, p, rect):
+    """the horizontal twin of tap_switch: an invisible slider, a tap jumps to the position touched, a drag slides"""
+    return entry(name, "Slider", {"version": 3, "sliderType": "TrackAndThumb", "direction": "Horizontal", "thumbImage": "sw_thumb_clear_h.png",
+                                  "thumbTrackVisible": False, "revealedImage": "", "handleName": f"Parameter {p}"}, rect, focus="Yes")
+
 def kit_switch(kids, name, p, x, y, img, n, hide=None):
     """x, y = the switch's top left. The picture follows the value; an invisible slider over it takes taps (jump to the
     position touched, names included) and drags, and holds the focus for the main encoder."""
@@ -1183,8 +1206,8 @@ def patch_controls_side():
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(16, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (X + 118, SP["depth"] + 14, 100, 36)))
-    for m, lab in enumerate("NHT"):
-        kids.append(button(f"mode {lab}", P_SELMODE, m, 3, f"pmode{m}", (X + m * 76, SP["switch"] + 14, 70, 32)))
+    kids.append(entry("switch art", "Image", image("nht_switch.png", 3, f"Parameter {P_SELMODE}"), (X, SP["switch"] + 14, SWC_W, SWC_H)))
+    kids.append(tap_switch_h("switch", P_SELMODE, (X, SP["switch"] + 14, SWC_W, SWC_H)))
     for c in range(16):
         r, q = divmod(c, 4)
         kids.append(button(f"colour {c}", P_SELCOLOUR, c, 16, f"swatch{c}", (X + q * 56, SP["colour"] + 14 + r * 34, 50, 30)))
@@ -1215,8 +1238,8 @@ def patch_controls_top():
                       remap=[{"key": "Data", "value": f"Parameter {P_SELDEPTH}"}]))
     kids.append(entry("depth readout", "Label", {"version": 1, "textStyle": text_style(18, "ffffffff", "SemiBold", "left verticallyCentred"),
                                                   "type": "Value", "handleName": f"WithPrefix[]/Parameter {P_SELDEPTH}"}, (TS["depth"] + 114, Y, 50, 36)))
-    for m, lab in enumerate("NHT"):
-        kids.append(button(f"mode {lab}", P_SELMODE, m, 3, f"pmode{m}s", (TS["switch"] + m * 44, Y, 40, 36)))
+    kids.append(entry("switch art", "Image", image("nht_switch.png", 3, f"Parameter {P_SELMODE}"), (TS["switch"], Y, SWC_W, SWC_H)))
+    kids.append(tap_switch_h("switch", P_SELMODE, (TS["switch"], Y, SWC_W, SWC_H)))
     # cable colour: one swatch (the selected cable's) - tap it, turn the encoder (16 swatches don't fit the strip)
     kids.append(entry("colour", "Image", image("swatches.png", 16, f"Parameter {P_SELCOLOUR}"), (TS["colour"], Y, 72, 36)))
     kids.append(entry("colour tap", "tapArea", {"version": 1, "handleName": "Data"}, (TS["colour"], Y, 72, 36), focus="Yes",
@@ -1339,22 +1362,20 @@ def make_patch_images(o):
         fr = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); d = ImageDraw.Draw(fr)
         sel = f > 6; mode, live = divmod((f - 1) % 6, 2)
         d.rounded_rectangle([1, 1, SW - 2, SH - 2], 5, fill=(14, 13, 14, 255), outline=(ORANGE if sel else (70, 68, 66)) + (255,), width=3 if sel else 1)
-        d.rounded_rectangle([10, 3, 22, SH - 4], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
-        ys = [4, 15, 26]
-        for m_ in range(3): d.text((28, ys[m_] - 1), "NHT"[m_], font=font(9), fill=(WHITE if m_ == mode else DIM) + (255,))
+        d.rounded_rectangle([6, 6, SW - 7, 18], 3, fill=(5, 5, 5, 255), outline=(80, 80, 80, 255))
+        xs = [16, 32, 48]                                 # N | H | T, as the SWITCH control
+        for m_ in range(3): text_c(d, (xs[m_], 21), "NHT"[m_], font(10), (WHITE if m_ == mode else DIM) + (255,))
         cap = Image.new("RGBA", (SW, SH), (0, 0, 0, 0)); cd = ImageDraw.Draw(cap)
-        col = (255, 176, 32) if mode < 2 else (150, 146, 140)
-        cd.rounded_rectangle([11, ys[mode], 21, ys[mode] + 11], 2, fill=col + (255,), outline=(255, 255, 255, 200))
-        fr = Image.alpha_composite(fr, glow(cap, col, 3) if mode < 2 else cap); d = ImageDraw.Draw(fr)
-        if live: d.ellipse([SW - 15, 6, SW - 7, 14], fill=(86, 240, 106, 255), outline=(255, 255, 255, 200))   # the normal passes signal
+        col = NHT_COLOURS[mode]
+        cd.rounded_rectangle([xs[mode] - 7, 7, xs[mode] + 7, 17], 2, fill=col + (255,), outline=(255, 255, 255, 200))
+        fr = Image.alpha_composite(fr, glow(cap, col, 3)); d = ImageDraw.Draw(fr)
+        if live: d.ellipse([SW - 10, SH - 11, SW - 4, SH - 5], fill=(86, 240, 106, 255), outline=(255, 255, 255, 200))   # the normal passes signal
         strip.paste(fr, (0, SH * f))
     strip.save(o("colview.png"))
     Image.new("RGBA", (72, 42), (0, 0, 0, 0)).save(o("tap_clear.png"))
     make_lamp(o, "showsw", 218, 32, "SHOW SWITCHES", (255, 176, 32), fs=13)
     make_lamp(o, "showsw_s", 160, 36, "SHOW SWITCHES", (255, 176, 32), fs=13)
-    for m, lab in enumerate(("N", "H", "T")):
-        make_lamp(o, f"pmode{m}", 70, 32, lab, (255, 176, 32), fs=15)
-        make_lamp(o, f"pmode{m}s", 40, 36, lab, (255, 176, 32), fs=14)
+    make_nht_switch(o("nht_switch.png")); Image.new("RGBA", (2, 36), (0, 0, 0, 0)).save(o("sw_thumb_clear_h.png"))
     for c, col in enumerate(CABLE_COLOURS):
         for on in (True, False):
             sw = Image.new("RGBA", (50, 30), (0, 0, 0, 0)); d = ImageDraw.Draw(sw)
