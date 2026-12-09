@@ -19,8 +19,10 @@ faders with three-position switches above them, grown to four pages of 16 steps 
 * **NOTE ENTRY**: play 16 notes on the pads or a keyboard and they become the page's faders.
 * **COPY / PASTE** a stage onto any other stage.
 * **FOLLOW**: hold or gate a pad and the sequence plays from that note; locked pages transpose with it.
-* **Eight voices** (one per bus): oscillator with a voice stack of up to 8 voices on the MPC (16 on the desktop) with
-  detune, interval, spread and ANALOG drift, multimode filter, amp and filter envelopes, LFO, EQ and four sends.
+* **Eight voices** (one per bus): oscillator with a voice stack (MAX VOICES 4 / 8 / 16; 16 needs HQ) with detune,
+  interval, spread and ANALOG drift, multimode filter, amp and filter envelopes, LFO, EQ and four sends.
+* **ECO / HQ** quality: ECO is the light engine; HQ adds the Surge filter models (OB 12 / OB 24 / LADDER / DIODE / K35 /
+  WARM / SURGE) and the Surge delay and reverb, on the MPC as on the desktop.
 * **FX**: drive, chorus, tempo-synced delay and reverb, or the sends on separate outputs.
 * **PATCH**: a 48-jack patchbay. Any OUT (envelopes, LFOs, pads, clock, page and stage gates) to any IN (VCA, cutoff,
   pitch, shape, level, LFO rate, FX, page transpose, ...), with normalled / half-normalled / thru switches and
@@ -33,6 +35,22 @@ faders with three-position switches above them, grown to four pages of 16 steps 
 
 | ![PATCH](docs/screenshots/patch.png) | ![OUT](docs/screenshots/out.png) |
 |---|---|
+
+## CPU on the MPC
+
+Measured on an MPC Live III (MPC OS 3.10.1, 128-frame blocks at 44.1 kHz), as a share of one core's time per block,
+average / peak. The four "CPU Test" presets are included so you can check your own unit (SET shows the CPU figure).
+
+| Preset | What plays | avg / peak |
+|---|---|---|
+| idle | nothing playing | 2-3 % |
+| CPU Test 1 Light | one voice | 2.6 / 4.9 % |
+| Dream Wings (ECO) | a full song preset | 5.0 / 7.9 % |
+| CPU Test 2 Full ECO | 64 voices, all FX | 12.8 / 18.1 % |
+| CPU Test 3 Full HQ | 128 voices, OB 24 filters | 34.2 / 40.4 % |
+| CPU Test 4 HQ Ladder | 128 voices, LADDER filters | 81 / 90.5 % |
+
+Tests 2-4 are deliberately extreme, to show the ceiling.
 
 ## Install on an MPC
 
