@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "svf_fast.h"
 #include "sst/filters++.h"
 #include "sst/effects/ConcreteConfig.h"
 #include "sst/effects/Reverb2.h"
@@ -118,25 +119,34 @@ public:
     static constexpr int kMax = 16, kQuads = kMax / 4, kBlock = 16;
     // Every model's filters are built here, off the audio thread (prepare()); a model change on the audio thread only
     // picks another set (review 2026-12-08: the rebuild ran new / delete / string matching inside process()).
-    void setSampleRate(double sr) { sr_ = sr; for (auto& s : svf_) s.setSampleRate(sr); buildAll(); }
-    void setDrive(float d) { for (auto& s : svf_) s.setDrive(d); }
+    void setSampleRate(double sr) { sr_ = sr; svf_.setSampleRate(sr); buildAll(); }
+    void setDrive(float d) { svf_.setDrive(d); }
     void setModel(int m)
     {
         m = m < 0 ? 0 : (m >= kNumModels ? kNumModels - 1 : m);
         if (m != model_) { model_ = m; pos_ = 0; used_ = 0; for (auto& q : q_[m]) q.live = false; }   // (reset on first use)
     }
-    // voice k: cutoff in Hz, svfRes = the SDK SVF's 0..1 (CLEAN), raw = the RESONANCE fader 0..1 (the models)
+    // voice k: cutoff in Hz, svfRes = the SDK SVF's 0..1 (CLEAN), raw = the RESONANCE fader 0..1 (the models).
+    // Only what the current model uses is computed: CLEAN the SVF's tan(), a Surge model the note (log2).
     void set(int k, float cutoffHz, float svfRes, float raw)
     {
-        svf_[k].set(cutoffHz, svfRes);
-        note_[k] = 12.0f * std::log2(std::max(5.0f, cutoffHz) / 440.0f);
+        if (surge()) note_[k] = 12.0f * std::log2(std::max(5.0f, cutoffHz) / 440.0f);
+        else svf_.set(k, cutoffHz, svfRes);
         raw_ = raw;
     }
-    void reset() { for (auto& s : svf_) s.reset(); for (auto& m : q_) for (auto& q : m) { if (q.f) q.f->reset(); q.live = false; } pos_ = 0; }
+    void setSame(int n, float cutoffHz, float svfRes, float raw)   // voices 0..n-1 on one cutoff: computed once
+    {
+        if (surge()) { const float nt = 12.0f * std::log2(std::max(5.0f, cutoffHz) / 440.0f); for (int k = 0; k < n; ++k) note_[k] = nt; }
+        else svf_.setSame(n, cutoffHz, svfRes);
+        raw_ = raw;
+    }
+    void reset() { svf_.reset(); for (auto& m : q_) for (auto& q : m) { if (q.f) q.f->reset(); q.live = false; } pos_ = 0; }
     // in place: x[0..n) -> filtered
+    bool surge() const { return model_ != 0 && ok_[model_]; }
     void process(float* x, int n, mpc::dsp::SVF::Mode mode)
     {
-        if (model_ == 0 || !ok_[model_]) { for (int k = 0; k < n; ++k) x[k] = svf_[k].process(x[k], mode); return; }
+        if (!surge()) { svf_.lowpass(x, n); return; }     // CLEAN (the low-pass: the only mode the voices use)
+        (void)mode;
         Quad* qs = q_[model_];
         if (pos_ == 0)                                    // a new 16-sample block: coefficients for the quads in use
         {
@@ -159,7 +169,7 @@ public:
             qs[i].f->processQuadSample(in, out);
             for (int l = 0; l < 4 && i * 4 + l < n; ++l) x[i * 4 + l] = out[l] * g;
         }
-        for (int k = used_ * 4; k < n; ++k) x[k] = svf_[k].process(x[k], mode);   // (more voices mid-block: until the next one)
+        if (used_ * 4 < n) svf_.lowpass(x, n, used_ * 4);   // (more voices mid-block: until the next one)
         if (++pos_ == kBlock) { for (int i = 0; i < used_; ++i) qs[i].f->concludeBlock(); pos_ = 0; }
     }
 private:
@@ -193,7 +203,7 @@ private:
         }
     }
     double sr_ = 44100.0;
-    mpc::dsp::SVF svf_[kMax];
+    sixteen04::SvfBank<kMax> svf_;
     Quad q_[kNumModels][kQuads];                          // [model][quad]; model 0 (CLEAN) uses svf_
     float note_[kMax] = {}, raw_ = 0.0f;
     int model_ = 0, pos_ = 0, used_ = 0;

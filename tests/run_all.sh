@@ -71,6 +71,10 @@ for t in fx_test stack_test spread_test gate_test patch_test preset_test fenv_te
 done
 g++ $HQF rt_alloc_test.cpp -o "$OUT/rt_alloc" -ldl -lpthread
 run "04 no allocation inside process() (HQ, every preset, model / quality switches)" "$OUT/rt_alloc"
+g++ $HQF fxsleep_test.cpp -o "$OUT/fxsleep" -ldl -lpthread
+run "04 send effects sleep on silence and wake with sound (HQ)" "$OUT/fxsleep"
+g++ $INC4 -std=c++17 -O1 fxsleep_test.cpp -o "$OUT/fxsleep_eco" -ldl -lpthread
+run "04 send effects sleep on silence and wake with sound (MPC-only build)" "$OUT/fxsleep_eco"
 for t in fx_test stack_test preset_test; do
   g++ $HQF -DSIXTEEN04_DESKTOP=1 $t.cpp -o "$OUT/${t}_desk" -ldl -lpthread
   run "04 $t (desktop)" "$OUT/${t}_desk"

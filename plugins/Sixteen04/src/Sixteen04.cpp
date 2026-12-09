@@ -24,6 +24,7 @@
 #include "dsp/adsr.h"
 #include "dsp/oscillator.h"
 #include "dsp/svf.h"
+#include "svf_fast.h"
 #include "dsp/math.h"
 #include "dsp/noise.h"
 #include "dsp/biquad.h"
@@ -103,13 +104,15 @@ using StackFilter = sixteen04hq::StackFilter;           // a filter per stack vo
 class StackFilter
 {
 public:
-    void setSampleRate(double sr) { for (auto& f : f_) f.setSampleRate(sr); }
-    void setDrive(float d) { for (auto& f : f_) f.setDrive(d); }
-    void set(int k, float cutoffHz, float svfRes, float) { f_[k].set(cutoffHz, svfRes); }
-    void reset() { for (auto& f : f_) f.reset(); }
-    void process(float* x, int n, mpc::dsp::SVF::Mode m) { for (int k = 0; k < n; ++k) x[k] = f_[k].process(x[k], m); }
+    void setSampleRate(double sr) { f_.setSampleRate(sr); }
+    void setDrive(float d) { f_.setDrive(d); }
+    void set(int k, float cutoffHz, float svfRes, float) { f_.set(k, cutoffHz, svfRes); }
+    // voices 0..n-1 on one cutoff (no ANALOG spread): tan() once, the coefficients copied
+    void setSame(int n, float cutoffHz, float svfRes, float) { f_.setSame(n, cutoffHz, svfRes); }
+    void reset() { f_.reset(); }
+    void process(float* x, int n, mpc::dsp::SVF::Mode) { f_.lowpass(x, n); }   // (always the low-pass)
 private:
-    mpc::dsp::SVF f_[kMaxStack];
+    sixteen04::SvfBank<kMaxStack> f_;
 };
 #endif
 // FILTER envelope (Eugene 2026-12-05: "second page for ADSR - this will be filter envelope"): its own ADSR per bus drives
@@ -250,7 +253,7 @@ public:
     int noteFrame() const { return noteFrame_; }               // the block frame of the note being sent (CLAP timestamps)
 #endif
     // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
-    struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; };
+    struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; bool used[kOutRoles]; };
     static const int kSteps = sixteen04::kMaxSteps, kPages = sixteen04::kPages, kStages = sixteen04::kStages;
     static const int kNProxy = kVP + kFEP + kSP + kLP + 4;   // VOICE stand-ins: voice, filter env, stack, LFO, spread, shape, analog, model
     static const int kLines = sixteen04::kLines;
@@ -939,7 +942,7 @@ public:
             v.env.setSampleRate(sampleRate); v.fenv.setSampleRate(sampleRate);
             for (int k = 0; k < kMaxStack; ++k) { v.osc[k].setSampleRate(sampleRate); v.oscB[k].setSampleRate(sampleRate); }
             v.sf.setSampleRate(sampleRate);
-            for (auto& f : v.lowCutK) f.setSampleRate(sampleRate);
+            v.lowCut.setSampleRate(sampleRate);
         }
         for (int b = 0; b < kBuses; ++b)                  // the voices' tolerances: fixed, the same every time it loads
         {
@@ -955,7 +958,7 @@ public:
         for (Voice& v : voices_)
         {
             v.env.reset(); v.fenv.reset();
-            v.sf.reset(); for (auto& f : v.lowCutK) f.reset();
+            v.sf.reset(); v.lowCut.reset();
         }
         drive_.reset(); chorus_.reset(); delay_.reset(); reverb_.reset(); comb_.reset(); reverbEco_.reset();
         for (int& o : voiceOwner_) o = kNoOwner;
@@ -1555,7 +1558,7 @@ private:
         mpc::dsp::Biquad eqLoR, eqHiR;                     // the right side, used when the stack is spread
         // a filter per stack voice (like a polysynth in unison), and what ANALOG scales: each voice's fixed
         // "component tolerance" (-1..1: tuning, cutoff, level; set once per bus, like voice cards) and its slow drift
-        StackFilter sf; mpc::dsp::SVF lowCutK[kMaxStack];
+        StackFilter sf; sixteen04::SvfBank<kMaxStack> lowCut;   // the low cut per stack voice
         float tolSemi[kMaxStack] = {}, tolCut[kMaxStack] = {}, tolLvl[kMaxStack] = {};
         float drift[kMaxStack] = {}, driftTo[kMaxStack] = {}; int driftLeft[kMaxStack] = {};
     };
@@ -1741,7 +1744,7 @@ private:
             float modeNow = modeKnob;
             const bool modeJack = R.n[kDMode + b] > 0;
             const float drv = 1.0f + 9.0f * p[kIdxDrive] / 100.0f;
-            for (int k = 0; k < nv; ++k) v.lowCutK[k].setDrive(drv);
+            v.lowCut.setDrive(drv);
             v.sf.setDrive(1.0f);
             using FM = mpc::dsp::SVF::Mode;
             const bool eq = std::fabs(p[kIdxEqLow]) > 0.05f || std::fabs(p[kIdxEqHigh]) > 0.05f;
@@ -1789,18 +1792,18 @@ private:
                     const float oct = envAmt * 5.0f * fe + acc * 2.5f * ownFe[i] + keyTrack * (v.cur - 60.0f) / 12.0f + velFilt * 2.0f * (v.vel - 0.6f);
                     float fc = cutoff * std::exp2(oct);
                     fc = fc < 20.0f ? 20.0f : (fc > 18000.0f ? 18000.0f : fc);
-                    const float lo = modeNow < 0.5f ? std::pow(10.0f, 1.0f - 2.0f * modeNow) * std::pow(fc, 2.0f * modeNow) : fc;
-                    const float hi = modeNow > 0.5f ? std::pow(fc, 2.0f - 2.0f * modeNow) * std::pow(20000.0f, 2.0f * modeNow - 1.0f) : fc;
+                    const float lo = modeNow <= 0.0f ? 10.0f : modeNow < 0.5f ? std::pow(10.0f, 1.0f - 2.0f * modeNow) * std::pow(fc, 2.0f * modeNow) : fc;
+                    const float hi = modeNow >= 1.0f ? 20000.0f : modeNow > 0.5f ? std::pow(fc, 2.0f - 2.0f * modeNow) * std::pow(20000.0f, 2.0f * modeNow - 1.0f) : fc;
                     const float w = std::min(1.0f, std::max(0.0f, (modeNow - 0.4f) / 0.2f));   // resonance: main -> low cut
                     const float rLo = sixteen04::svfResonance(res * w, lo), rHi = sixteen04::svfResonance(res * (1.0f - w), hi);
 #ifdef SIXTEEN04_HQ
                     v.sf.setModel(hq() ? getInt(kFModel0 + b) : 0);   // ECO: the plain filter whatever the model says
 #endif
-                    for (int k = 0; k < nv; ++k)                  // each voice its own filter (ANALOG: cutoff +-0.12 oct)
-                    {
-                        const float hk = std::min(0.45f * sr_, hi * std::exp2(0.12f * analog * v.tolCut[k]));
-                        v.lowCutK[k].set(lo, rLo); v.sf.set(k, hk, rHi, res * (1.0f - w));
-                    }
+                    v.lowCut.setSame(nv, lo, rLo);                // the low cut: one edge for every voice
+                    if (analog < 0.005f) v.sf.setSame(nv, std::min(0.45f * sr_, hi), rHi, res * (1.0f - w));   // (exp2(0) = 1)
+                    else
+                        for (int k = 0; k < nv; ++k)              // each voice its own filter (ANALOG: cutoff +-0.12 oct)
+                            v.sf.set(k, std::min(0.45f * sr_, hi * std::exp2(0.12f * analog * v.tolCut[k])), rHi, res * (1.0f - w));
                 }
                 // the VCA (after the 16-sample update above, so LEVEL is current - it used to read 1.0 on each
                 // chunk's first sample); a cable into it and LEVEL slew, the voice's own envelope does not
@@ -1817,15 +1820,16 @@ private:
                     float o = 0.0f;
                     if (!noiseA) o += wA * v.osc[k].process();
                     if (useB && !noiseB) o += wB * v.oscB[k].process();
-                    xs[k] = v.lowCutK[k].process(o * lvlK[k] + nz, FM::Highpass);
+                    xs[k] = o * lvlK[k] + nz;
                 }
+                v.lowCut.highpass(xs, nv);
                 v.sf.process(xs, nv, FM::Lowpass);
                 float x = 0.0f, xr = 0.0f;
                 if (stereo) for (int k = 0; k < nv; ++k) { x += xs[k] * gL[k]; xr += xs[k] * gR[k]; }
                 else { for (int k = 0; k < nv; ++k) x += xs[k]; xr = x; }
                 if (eq) { x = v.eqHi.process(v.eqLo.process(x)); if (stereo) xr = v.eqHiR.process(v.eqLoR.process(xr)); else xr = x; }
                 x *= e * gain; xr *= e * gain;
-                if (analog > 0.005f) { x = std::tanh(satD * x) / satD; xr = std::tanh(satD * xr) / satD; }   // the mixer / VCAs pile up
+                if (analog > 0.005f) { x = std::tanh(satD * x) / satD; xr = stereo ? std::tanh(satD * xr) / satD : x; }   // the mixer / VCAs pile up
                 if (dL) dL[i] += x;
                 if (dR) dR[i] += xr;
                 for (int q = 0; q < 4; ++q)
@@ -1873,16 +1877,35 @@ private:
         if (!ownDelay) delay_.set((float)(kDelayBeats[dt < 0 ? 0 : (dt > 5 ? 5 : dt)] * 60.0 / bpm_), mod(kDDlyFb, get(kDlFb) / 100.0f, 0.95f), get(kDlTone) / 100.0f);
         if (hqFx) reverb_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
         else reverbEco_.set(mod(kDRevSize, get(kRvSize) / 100.0f, 1.0f), get(kRvDamp) / 100.0f, get(kRvPre));
-        for (int i = 0; i < n; ++i)
+        // One effect at a time, summed in the same order as before. An effect sleeps once its input has been silent and its
+        // output below -120 dB for 8 s (longer than any delay time, so no echo is cut), and wakes with the next sound
+        // (review 2026-12-08: the effects ran on silence, most of the idle CPU).
+        float lb[kChunk], rb[kChunk];
+        std::fill(lb, lb + n, 0.0f); std::fill(rb, rb + n, 0.0f);
+        const int sleepAfter = (int)(8.0f * sr_);
+        for (int q = 0; q < 4; ++q)
         {
-            float l = 0.0f, r = 0.0f, a, b;
-            if (ret[0] > 0.0f) { const float y = drive_.process(send_[0][(size_t)i]) * ret[0]; l += y; r += y; }
-            if (ret[1] > 0.0f) { chorus_.process(send_[1][(size_t)i], a, b); l += a * ret[1]; r += b * ret[1]; }
-            if (ret[2] > 0.0f) { if (ownDelay) comb_.process(send_[2][(size_t)i], a, b); else delay_.process(send_[2][(size_t)i], a, b); l += a * ret[2]; r += b * ret[2]; }
-            if (ret[3] > 0.0f) { if (hqFx) reverb_.process(send_[3][(size_t)i], a, b); else reverbEco_.process(send_[3][(size_t)i], a, b); l += a * ret[3]; r += b * ret[3]; }
-            if (L) L[i] += l;
-            if (R) R[i] += r;
+            if (ret[q] <= 0.0f) { fxQuiet_[q] = 0; continue; }
+            const float* in = send_[q].data();
+            bool silentIn = true; for (int i = 0; i < n; ++i) if (in[i] != 0.0f) { silentIn = false; break; }
+            if (silentIn && fxQuiet_[q] >= sleepAfter) continue;  // asleep
+            float peak = 0.0f, a, b;
+            for (int i = 0; i < n; ++i)
+            {
+                switch (q)
+                {
+                    case 0: a = b = drive_.process(in[i]); break;
+                    case 1: chorus_.process(in[i], a, b); break;
+                    case 2: if (ownDelay) comb_.process(in[i], a, b); else delay_.process(in[i], a, b); break;
+                    default: if (hqFx) reverb_.process(in[i], a, b); else reverbEco_.process(in[i], a, b); break;
+                }
+                if (q == 0) { const float y = a * ret[0]; lb[i] += y; rb[i] += y; }
+                else { lb[i] += a * ret[q]; rb[i] += b * ret[q]; }
+                peak = std::max(peak, std::max(std::fabs(a), std::fabs(b)));
+            }
+            fxQuiet_[q] = silentIn && peak < 1e-6f ? fxQuiet_[q] + n : 0;
         }
+        for (int i = 0; i < n; ++i) { if (L) L[i] += lb[i]; if (R) R[i] += rb[i]; }
     }
 
     // --- PATCH: sources, routing ---------------------------------------------
@@ -1905,6 +1928,7 @@ private:
     void buildRoutes(Routes& r) const
     {
         for (int d = 0; d < kInRoles; ++d) { r.n[d] = 0; r.jack[d] = false; }
+        for (bool& u : r.used) u = false;
         int eff[kJacks]; route(eff);
         for (int k = 0; k < kLiveJacks; ++k)
         {
@@ -1914,7 +1938,7 @@ private:
             if (eff[k] < 0 || r.n[d] >= kMaxFeeds) continue;
             const int s = getInt(kOutRole0 + eff[k]);
             if (s < 0 || s >= kOutRoles) continue;
-            r.src[d][r.n[d]] = s; r.dep[d][r.n[d]] = get(kDepth0 + k) / 100.0f; ++r.n[d];
+            r.src[d][r.n[d]] = s; r.dep[d][r.n[d]] = get(kDepth0 + k) / 100.0f; ++r.n[d]; r.used[s] = true;
         }
     }
     // A note-time destination (TRANSP / GATE / HUMANIZE): the sum of its sources' latest values x DEPTH.
@@ -1947,7 +1971,10 @@ private:
             auto fe = [&](int k) { return get(kFEnv0 + b * kFEP + k); };
             v.fenv.set(fe(kFeAtk), sixteen04::faderMs(fe(kFeDec)), fe(kFeSus) / 100.0f, sixteen04::faderMs(fe(kFeRel)));
             float* a = src_[2 * b]; float* f = src_[2 * b + 1];
-            for (int i = 0; i < n; ++i) { a[i] = v.env.process(); f[i] = v.fenv.process(); }
+            if (v.env.isActive()) for (int i = 0; i < n; ++i) a[i] = v.env.process();   // idle: process() returns its level
+            else std::fill(a, a + n, v.env.level());
+            if (v.fenv.isActive()) for (int i = 0; i < n; ++i) f[i] = v.fenv.process();
+            else std::fill(f, f + n, v.fenv.level());
         }
         for (int b = 0; b < kBuses; ++b)                          // LFOs
         {
@@ -1966,6 +1993,12 @@ private:
                 lfoPh_[b] = ph < 0.0 ? ph + 1.0 : ph;
             }
             float* o = src_[16 + b];
+            if (!routes_.used[16 + b])                            // no cable reads it: keep its phase, skip the samples
+            {
+                for (int i = 0; i < n; ++i) { lfoPh_[b] += inc; if (lfoPh_[b] >= 1.0) { lfoPh_[b] -= std::floor(lfoPh_[b]); lfoSh_[b] = rndBi(); } }
+                std::fill(o, o + n, 0.0f);
+                continue;
+            }
             for (int i = 0; i < n; ++i)
             {
                 const float x = (float)lfoPh_[b];
@@ -1983,10 +2016,27 @@ private:
             }
         }
         const double sixteenth = 0.25;
-        for (int i = 0; i < n; ++i)
+        std::fill(src_[kOutPadNote], src_[kOutPadNote] + n, padCv_); std::fill(src_[kOutPadVel], src_[kOutPadVel] + n, padVel_);
+        std::fill(src_[kOutPressure], src_[kOutPressure] + n, pressure_);
+        if (routes_.used[kOutNoise]) for (int i = 0; i < n; ++i) src_[kOutNoise][i] = rndBi();
+        else std::fill(src_[kOutNoise], src_[kOutNoise] + n, 0.0f);
+        const bool noiseUsed = routes_.used[kOutNoise];   // (unused: rnd() still steps once a sample, keeping every other random value)
+        const bool clocks = routes_.used[kOutRandom] || routes_.used[kOutBeat] || routes_.used[kOutBar] || routes_.used[kOutPlaying];
+        if (!clocks)                                              // nothing reads RANDOM / BEAT / BAR / PLAYING
         {
-            src_[kOutPadNote][i] = padCv_; src_[kOutPadVel][i] = padVel_; src_[kOutPressure][i] = pressure_;
-            src_[kOutNoise][i] = rndBi();
+            for (int i = 0; i < n; ++i)                           // only the RANDOM clock (its draws share the generator)
+            {
+                if (!noiseUsed) (void)rnd();
+                long long tick;
+                if (ppq0 >= 0.0) tick = (long long)std::floor((ppq0 + (double)i * beatsPerSample) / sixteenth);
+                else { freeBeats_ += beatsPerSample; tick = (long long)std::floor(freeBeats_ / sixteenth); }
+                if (tick != randTick_) { randTick_ = tick; randVal_ = rndBi(); }
+            }
+            for (int k : { (int)kOutRandom, (int)kOutBeat, (int)kOutBar, (int)kOutPlaying }) std::fill(src_[k], src_[k] + n, 0.0f);
+        }
+        for (int i = 0; clocks && i < n; ++i)
+        {
+            if (!noiseUsed) (void)rnd();
             const double q = ppq0 >= 0.0 ? ppq0 + (double)i * beatsPerSample : -1.0;
             long long tick;                                       // RANDOM: a new value every 1/16 (free-running when stopped)
             if (q >= 0.0) tick = (long long)std::floor(q / sixteenth);
@@ -2302,6 +2352,11 @@ private:
 #endif
         // Log files (MPC only): appended every 5 s, started afresh on load and past 2 MB (review 2026-12-08: the
         // whole file was rewritten every 500 ms - flash wear, and stalls on the worker that drives the LEDs)
+        // Every instance in the MPC process writes the same two files: each line carries the instance's number (#1, #2 ...
+        // in load order), and only the first instance loaded starts the files afresh.
+        static std::atomic<int> instances{ 0 };
+        const int me = ++instances;
+        const std::string tag = "#" + std::to_string(me) + " ";
         struct LogFile
         {
             std::string path; std::vector<std::string> pending; long bytes = 0; bool fresh = true;
@@ -2318,6 +2373,7 @@ private:
                 pending.clear();
             }
         } evLog{ logPath }, cpuLog{ cpuPath };
+        evLog.fresh = cpuLog.fresh = me == 1;
         unsigned evShown = 0; int logTicks = 0;
         struct { long long us = 0, blk = 0; int peak = 0, voices = 0, ticks = 0; } cpuWin;
         const auto started = std::chrono::steady_clock::now();
@@ -2399,7 +2455,7 @@ private:
                                   cpuWin.voices, 100.0 * (double)cpuWin.us / (double)cpuWin.blk, cpuWin.peak / 10.0,
                                   (int)(dBlockUs_.load() * srLog_.load() / 1e6 + 0.5), srLog_.load(), dPlaying_.load() ? "playing" : "stopped",
                                   midiSends_.exchange(0), midiMaxUs_.exchange(0));
-                    cpuLog.pending.push_back(c);
+                    cpuLog.pending.push_back(tag + c);
                     cpuLog.flush(std::string("Sixteen04 ") + kVersionText + " CPU log: process() time / the block's real time, per 5 s. avg = mean, peak = worst block.\n"
                                  "Preset = the last one chosen in the list (edits since are not shown). voices = stack voices sounding at the peak.");
                     cpuWin = {};
@@ -2431,12 +2487,12 @@ private:
                         std::snprintf(b, sizeof b, " %c%d%s%d h%d", v.kind, v.note, v.kind == 'P' || v.kind == 'E' ? "v" : "", v.kind == 'P' || v.kind == 'E' ? v.vel : 0, v.held);
                         line += b;
                     }
-                    if (!line.empty() && !logPath.empty()) evLog.pending.push_back("  midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_.load()));
+                    if (!line.empty() && !logPath.empty()) evLog.pending.push_back(tag + " midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_.load()));
                 }
                 if (!logPath.empty() && ++logTicks >= 10)     // a status line and the MIDI seen since, every 5 s
                 {
                     logTicks = 0;
-                    evLog.pending.push_back(std::string(x) + " | " + st);
+                    evLog.pending.push_back(tag + x + " | " + st);
                     evLog.flush("port: " + port_.status());
                 }
             }
@@ -2493,8 +2549,9 @@ private:
     uint32_t phRng_ = 12345u;                              // stack voices' start phases (voiceOn)
 
     Voice voices_[kBuses];
-    static constexpr int kChunk = 1024;
+    static constexpr int kChunk = 256;                       // (blocks are 128 on the MPC; longer ones render in parts)
     // PATCH
+    int fxQuiet_[4] = {};                                    // per effect: frames of silent input and output (renderFx)
     float src_[kOutRoles][kChunk] = {};                   // every OUT role's signal over the current chunk (32+: not yet, 0)
     float srcNow_[kOutRoles] = {};                        // ... and its latest value (note-time jacks)
     double lfoPh_[kBuses] = {}; float lfoSh_[kBuses] = {};

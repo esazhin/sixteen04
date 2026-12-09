@@ -25,6 +25,8 @@ public:
     void resetPhase(float p) { ph_ = p - std::floor(p); }
     void set(int wave, float shape)
     {
+        if (wave == lastWave_ && shape == lastShape_) return;   // called every 16 samples: nothing to redo (review 2026-12-08)
+        lastWave_ = wave; lastShape_ = shape;
         wave_ = wave < 0 ? 0 : (wave > 4 ? 4 : wave);
         shape_ = shape < 0.0f ? 0.0f : (shape > 1.0f ? 1.0f : shape);
         bendK_ = std::exp2((0.5f - shape_) * 4.0f);               // saw: t^k, k = 4 .. 1/4
@@ -92,6 +94,7 @@ private:
     float sr_ = 44100.0f, inc_ = 0.0f, ph_ = 0.0f, shape_ = 0.5f, bendK_ = 1.0f, off_ = 0.0f, sawDc_ = 0.0f;
     int wave_ = 0;
     bool bend_ = false;
+    int lastWave_ = -1; float lastShape_ = -1.0f;
 };
 
 // Noise colour for SHAPE: below 50 % darker (low-pass), above 50 % brighter (the lows taken out). 50 % = white.
