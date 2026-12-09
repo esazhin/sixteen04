@@ -926,7 +926,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 300;                 // 0.3.0
+        i.version = 301;                 // 0.3.1
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4

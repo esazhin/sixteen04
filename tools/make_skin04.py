@@ -1597,6 +1597,45 @@ def replacement_strings():
         out.append({"key": fader_handle(g, 1), "value": ["+%d" % k for k in range(13)]})
     return out
 
+def make_browser_image(path):
+    """The MPC plugin browser's picture (Plugin Skins/browser_images/soundsmode.png, 270 x 110; docs/MPC_BROWSER_IMAGE.md):
+    the SEQ page in miniature - the name, 16 pitch faders in two groups of 8, the playhead's lit cap and the step arrow."""
+    S, W, H = 4, 270, 110                               # drawn 4x, scaled down (smooth edges at this size)
+    im = Image.new("RGBA", (W * S, H * S), PANEL + (255,))
+    d = ImageDraw.Draw(im)
+    d.rectangle([2 * S, 2 * S, (W - 3) * S, (H - 3) * S], outline=ORANGE, width=2 * S)
+    d.text((10 * S, 3 * S), "Sixteen04", font=font(30 * S, serif=True), fill=ORANGE)
+    fs = font(7 * S)
+    d.text((193 * S, 11 * S), "STEP", font=fs, fill=WHITE)
+    d.text((193 * S, 21 * S), "SEQUENCER", font=fs, fill=WHITE)
+    melody = [0.20, 0.55, 0.35, 0.80, 0.45, 0.65, 0.30, 0.90, 0.25, 0.70, 0.50, 0.95, 0.40, 0.60, 0.15, 0.75]
+    play = 11                                           # the playhead's step: lit cap and lamp
+    top, bot = 46, 88
+    def sx(i): return 23 + i * 14.2 + (8 if i >= 8 else 0)
+    d.line([12 * S, 41 * S, 256 * S, 41 * S], fill=ORANGE, width=S)
+    lit = Image.new("RGBA", im.size, (0, 0, 0, 0)); dl = ImageDraw.Draw(lit)
+    for i, v in enumerate(melody):
+        x = sx(i)
+        d.rectangle([(x - 1) * S, top * S, (x + 1) * S, bot * S], fill=(0, 0, 0), outline=(70, 70, 70))
+        y = bot - v * (bot - top)
+        box = [(x - 4.5) * S, (y - 3) * S, (x + 4.5) * S, (y + 3) * S]
+        if i == play:
+            dl.rounded_rectangle(box, S, fill=(70, 150, 255, 255), outline=(150, 200, 255, 255))
+            dl.rounded_rectangle([box[0] + 2 * S, box[1] + 2 * S, box[2] - 2 * S, box[3] - 2 * S], S, fill=(200, 230, 255, 255))
+        else:
+            d.rounded_rectangle(box, S, fill=(222, 219, 212), outline=(110, 110, 110))
+            d.line([box[0] + S, y * S, box[2] - S, y * S], fill=(40, 40, 40), width=S)
+        ly = 95                                         # step lamps on the arrow line
+        lamp = [(x - 2) * S, (ly - 2) * S, (x + 2) * S, (ly + 2) * S]
+        if i == play: dl.ellipse(lamp, fill=(255, 60, 40, 255))
+        else: d.ellipse(lamp, fill=(70, 22, 15), outline=(110, 40, 25))
+    d.line([sx(0) * S, 101 * S, (sx(15) + 7) * S, 101 * S], fill=ORANGE, width=S)
+    d.polygon([((sx(15) + 7) * S, 98.5 * S), ((sx(15) + 7) * S, 103.5 * S), ((sx(15) + 11) * S, 101 * S)], fill=ORANGE)
+    lit = glow(lit, (47, 139, 255), 5 * S, soft=False)
+    im = Image.alpha_composite(im, lit)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.resize((W, H), Image.LANCZOS).convert("RGB").save(path)
+
 def main():
     global OUT
     if DESKTOP:                                           # build everything in a scratch folder, keep what differs
@@ -1605,6 +1644,7 @@ def main():
     o = lambda n: os.path.join(OUT, n)
     for pg in range(PAGES):
         make_background(o(f"bg_seq{pg+1}.png"), pg)
+    if not DESKTOP: make_browser_image(o("browser_images/soundsmode.png"))
     make_cap(o("cap_white.png"), False); make_cap(o("cap_blue.png"), True)
     # the touched fader's own thumb: invisible (Eugene 2026-12-07: its faint outline peeked out above / below the cap,
     # which sits on the nearest note, and looked like a glitch). Same size, so the touch area is unchanged.
