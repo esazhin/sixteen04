@@ -8,9 +8,25 @@
 // libasound is dlopen()ed (the SDK validator allows only libc/libm/libdl/libpthread links).
 // Declarations are hand-written: snd_seq_event_t is the kernel's 28-byte struct snd_seq_event.
 #pragma once
-#include <dlfcn.h>
 #include <cstring>
 #include <string>
+
+#if defined(_WIN32)
+namespace alsa {
+class OutPort
+{
+public:
+    bool open(const char*, const char*) { status_ = "unsupported on win32"; return false; }
+    void close() {}
+    bool ok() const { return false; }
+    const std::string& status() const { return status_; }
+    void note(bool, int, int, int) {}
+private:
+    std::string status_ = "closed";
+};
+} // namespace alsa
+#else
+#include <dlfcn.h>
 
 namespace alsa {
 
@@ -96,3 +112,4 @@ private:
 };
 
 } // namespace alsa
+#endif

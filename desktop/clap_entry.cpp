@@ -10,8 +10,21 @@
 //   transport    tempo and song position from the host: the sequencer locks to the timeline.
 //   audio        12 stereo outputs: 1 = main mix (or bus 1 in SEPARATE), 2-8 = buses 2-8, 9-12 = sends 1-4.
 //   state        the MPC's own chunk format, so a project saves everything (patterns, patch, voices).
+#ifndef _USE_MATH_DEFINES
+#define _USE_MATH_DEFINES
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <clap/clap.h>
 #include <clap/ext/remote-controls.h>
+#if __has_include(<clapwrapper/vst3.h>)
+#include <clapwrapper/vst3.h>
+#define SIXTEEN04_HAS_VST3_EXT 1
+#endif
 #include <map>
 
 #include <atomic>
@@ -24,7 +37,11 @@
 
 #define SIXTEEN04_DESKTOP 1
 #include "Sixteen04.cpp"
+#if defined(_WIN32)
+#include "gui_win32.h"
+#else
 #include "gui_x11.h"
+#endif
 #include <mutex>
 
 namespace {
@@ -97,7 +114,11 @@ struct Plug
     struct OutEv { int type; int id; double v; };
     std::mutex outMx;
     std::vector<OutEv> outQ;
+#if defined(_WIN32)
+    std::unique_ptr<s04tui::Win32Window> gui;
+#else
     std::unique_ptr<s04tui::X11Window> gui;
+#endif
     std::atomic<int> uiTab{ 0 };                 // the editor's tab (its Q-Links lead the remote-control pages)
     std::atomic<bool> pendingRemote{ false };
     const clap_host_remote_controls_t* hostRemote = nullptr;
@@ -517,18 +538,37 @@ bool rcGet(const clap_plugin_t* p, uint32_t i, clap_remote_controls_page_t* page
 }
 const clap_plugin_remote_controls_t kRemote = { rcCount, rcGet };
 
-// ---- gui (X11, fixed size) ----------------------------------------------------------------------------------------
-bool guiApi(const clap_plugin_t*, const char* api, bool floating) { return !std::strcmp(api, CLAP_WINDOW_API_X11) && !floating; }
-bool guiPref(const clap_plugin_t*, const char** api, bool* floating) { *api = CLAP_WINDOW_API_X11; *floating = false; return true; }
+// ---- gui (Win32 / X11, resizable with fixed aspect) ---------------------------------------------------------------
+#if defined(_WIN32)
+constexpr const char* kGuiApi = CLAP_WINDOW_API_WIN32;
+#else
+constexpr const char* kGuiApi = CLAP_WINDOW_API_X11;
+#endif
+bool guiApi(const clap_plugin_t*, const char* api, bool floating) { return api && !std::strcmp(api, kGuiApi) && !floating; }
+bool guiPref(const clap_plugin_t*, const char** api, bool* floating) { *api = kGuiApi; *floating = false; return true; }
 bool guiCreate(const clap_plugin_t* p, const char* api, bool floating)
 {
     if (!guiApi(p, api, floating)) return false;
     Plug* s = Plug::of(p);
+#if defined(_WIN32)
+    s->gui = std::make_unique<s04tui::Win32Window>(s->editorHost());
+#else
     s->gui = std::make_unique<s04tui::X11Window>(s->editorHost());
+#endif
     return true;
 }
 void guiDestroy(const clap_plugin_t* p) { Plug::of(p)->gui.reset(); }
-bool guiScale(const clap_plugin_t*, double) { return false; }
+bool guiScale(const clap_plugin_t* p, double scale)
+{
+#if defined(_WIN32)
+    Plug* s = Plug::of(p);
+    if (s->gui) s->gui->setScale(scale);
+    return true;
+#else
+    (void)p; (void)scale;
+    return false;
+#endif
+}
 // the MPC's 1280 x 800 screen, at any size with that aspect (shrinks for small displays)
 bool guiSize(const clap_plugin_t* p, uint32_t* w, uint32_t* h)
 {
@@ -559,7 +599,12 @@ bool guiSetSize(const clap_plugin_t* p, uint32_t w, uint32_t h)
 bool guiParent(const clap_plugin_t* p, const clap_window_t* win)
 {
     Plug* s = Plug::of(p);
-    return s->gui && win && s->gui->open((unsigned long)win->x11);
+    if (!s->gui || !win) return false;
+#if defined(_WIN32)
+    return s->gui->open(win->win32);
+#else
+    return s->gui->open((unsigned long)win->x11);
+#endif
 }
 bool guiTransient(const clap_plugin_t*, const clap_window_t*) { return false; }
 void guiTitle(const clap_plugin_t*, const char*) {}
@@ -567,6 +612,12 @@ bool guiShow(const clap_plugin_t* p) { Plug* s = Plug::of(p); if (!s->gui) retur
 bool guiHide(const clap_plugin_t* p) { Plug* s = Plug::of(p); if (!s->gui) return false; s->gui->setVisible(false); return true; }
 const clap_plugin_gui_t kGui = { guiApi, guiPref, guiCreate, guiDestroy, guiScale, guiSize, guiCanResize, guiHints, guiAdjust, guiSetSize,
                                  guiParent, guiTransient, guiTitle, guiShow, guiHide };
+
+#ifdef SIXTEEN04_HAS_VST3_EXT
+uint32_t vst3MidiCh(const clap_plugin_t*, uint32_t) { return 16; }
+uint32_t vst3NoteExpr(const clap_plugin_t*) { return AS_VST3_NOTE_EXPRESSION_PRESSURE; }
+const clap_plugin_as_vst3_t kAsVst3 = { vst3MidiCh, vst3NoteExpr };
+#endif
 
 const void* pExt(const clap_plugin_t*, const char* id)
 {
@@ -576,6 +627,9 @@ const void* pExt(const clap_plugin_t*, const char* id)
     if (!std::strcmp(id, CLAP_EXT_STATE)) return &kState;
     if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &kAudioPorts;
     if (!std::strcmp(id, CLAP_EXT_NOTE_PORTS)) return &kNotePorts;
+#ifdef SIXTEEN04_HAS_VST3_EXT
+    if (!std::strcmp(id, CLAP_PLUGIN_AS_VST3)) return &kAsVst3;
+#endif
     return nullptr;
 }
 void pMain(const clap_plugin_t* p)
@@ -609,4 +663,10 @@ const void* eFactory(const char* id) { return !std::strcmp(id, CLAP_PLUGIN_FACTO
 
 } // namespace
 
+bool sixteen04_clap_init(const char* path) { return eInit(path); }
+void sixteen04_clap_deinit(void) { eDeinit(); }
+const void* sixteen04_clap_get_factory(const char* id) { return eFactory(id); }
+
+#ifndef SIXTEEN04_NO_CLAP_EXPORT
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = { CLAP_VERSION_INIT, eInit, eDeinit, eFactory };
+#endif

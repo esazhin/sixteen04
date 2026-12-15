@@ -932,11 +932,17 @@ private:
         cairo_rectangle(cr, x, y, w, h); cairo_clip(cr);
         cairo_translate(cr, x, y); cairo_scale(cr, w / iw, h / sh);
         cairo_set_source_surface(cr, s, 0, -sy);
-        cairo_pattern_set_filter(cairo_get_source(cr), (std::fabs(w - iw) < 0.5 && std::fabs(h - sh) < 0.5) ? CAIRO_FILTER_FAST : CAIRO_FILTER_GOOD);
+        cairo_pattern_set_filter(cairo_get_source(cr), (std::fabs(w - iw) < 0.5 && std::fabs(h - sh) < 0.5) ? CAIRO_FILTER_FAST : CAIRO_FILTER_BILINEAR);
         cairo_paint(cr);
         cairo_restore(cr);
     }
-    static void imageAt(cairo_t* cr, cairo_surface_t* s, double x, double y) { if (!s) return; cairo_set_source_surface(cr, s, std::round(x), std::round(y)); cairo_paint(cr); }
+    static void imageAt(cairo_t* cr, cairo_surface_t* s, double x, double y)
+    {
+        if (!s) return;
+        cairo_set_source_surface(cr, s, std::round(x), std::round(y));
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+        cairo_paint(cr);
+    }
     static void imageCentred(cairo_t* cr, cairo_surface_t* s, double x, double y, double w, double h)
     {
         if (!s) return;
