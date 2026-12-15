@@ -495,19 +495,12 @@ public:
     }
     void mouseUp()
     {
+        endDrag();                                   // also when a pop-up opened during the drag
         if (ov_.kind)
         {
             if (ov_.dragging && ov_.closeOnUp && !ov_.moved) ov_ = Overlay();
             ov_.dragging = false; ov_.closeOnUp = false;
-            return;
         }
-        if (drag_.node)
-        {
-            const Handle* h = drag_.node->hd;
-            if (h && h->resetOnEnd) hSet(h, ctx_, hDefault(h, ctx_));
-            hGesture(h, ctx_, false);
-        }
-        drag_ = Drag();
     }
     // the mouse wheel = the MPC's data wheel, on the control under the pointer (shift: fine)
     void wheel(double x, double y, int dir, bool shift)
@@ -560,7 +553,8 @@ private:
     void select(int idx)
     {
         if (idx < 0 || idx >= (int)skin_.tabs.size()) return;
-        cur_ = idx; focused_ = nullptr; qGroup_ = -1; drag_ = Drag();
+        endDrag();                                   // a tab change mid-drag: the host still hears the gesture end
+        cur_ = idx; focused_ = nullptr; qGroup_ = -1;
         subOf_[skin_.tabs[(size_t)idx].fn] = skin_.tabs[(size_t)idx].sub;
         if (host_.tabChanged) host_.tabChanged(skin_.tabs[(size_t)idx].fn, skin_.tabs[(size_t)idx].sub);
     }
@@ -633,11 +627,23 @@ private:
     }
 
     // ---- gestures ----
+    // The one place a drag ends: a momentary control goes back to its default, then the host hears GESTURE_END
+    // (review 2026-12-14: a tab change, a second button or a pop-up used to drop drag_ without either).
+    void endDrag()
+    {
+        if (drag_.node)
+        {
+            const Handle* h = drag_.node->hd;
+            if (h && h->resetOnEnd) hSet(h, ctx_, hDefault(h, ctx_));
+            hGesture(h, ctx_, false);
+        }
+        drag_ = Drag();
+    }
     void startGesture(Node* t, double x, double y)
     {
         const Handle* h = t->hd;
         if (!h) return;
-        drag_ = Drag(); drag_.node = t; drag_.x0 = x; drag_.y0 = y; drag_.v0 = hNorm(h, ctx_);
+        endDrag(); drag_.node = t; drag_.x0 = x; drag_.y0 = y; drag_.v0 = hNorm(h, ctx_);
         hGesture(h, ctx_, true);
         switch (t->kind)
         {

@@ -60,7 +60,7 @@ P_SHAPE0 = 1081                   # per bus: SHAPE
 P_OUTROLE0, P_INROLE0, P_SELTYPE, P_SELITEM, P_SHOWSW = 1089, 1137, 1185, 1186, 1187   # PATCH: roles, TYPE / ITEM, back view
 P_SHOWN0 = 1188                   # per step, UI: the cap you see (on the nearest tick while quantized)
 # after ANALOG (both builds): NOTE ENTRY per page, its next step (display), COPY / PASTE / copy state per stage
-P_NOTEIN0 = (1260 if "--desktop" in sys.argv else 1252) + 8
+P_NOTEIN0 = P_ANALOG0 + 8          # the build-variant offset lives in P_ANALOG0 only
 P_NOTESTEP, P_COPY0 = P_NOTEIN0 + 4, P_NOTEIN0 + 5
 P_PASTE0, P_COPYSTATE0 = P_COPY0 + 8, P_COPY0 + 16
 P_CELLVIEW0 = P_COPYSTATE0 + 8    # OUT matrix square per stage * 8 + bus: line-3 bus + 2 * (0 / played / shared)
@@ -72,7 +72,6 @@ P_VPROXY0 = P_EDITBUS + 1                              # ... and its stand-ins (
 def bus_block(b):  # the bus params the VOICE page shows, in the engine's stand-in order
     return ([P_BUSV0 + b * KVP + k for k in range(KVP)] + [P_FENV0 + b * 4 + k for k in range(4)] + [P_STACK0 + b * KSP + k for k in range(KSP)]
             + [P_LFO0 + b * 4 + k for k in range(4)] + [P_SPREAD + b, P_SHAPE0 + b, P_ANALOG0 + b, P_FMODEL0 + b])
-NUM_PARAMS = 1252
 # PATCH role picker (src: kRolePick..kPickMark, after the VOICE stand-ins): name tap 1..96, open 0/1 OUT/2 IN, group shown,
 # item tap 1..16, the jack's own item in that group (0 = another group)
 P_ROLEPICK = P_VPROXY0 + len(bus_block(0))

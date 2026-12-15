@@ -94,7 +94,7 @@ constexpr int kSP = 5, kMaxStack = 16;                  // HQ builds: 16, like a
 constexpr int kSP = 5, kMaxStack = 8;
 #endif
 const char* const kVoiceCapNames[3] = { "4", "8", "16" };
-const char* const kVersionText = "0.3.0";
+const char* const kVersionText = "0.3.1";             // keep in step with makeInfo().version and plugin.json
 const std::vector<std::string> kModelNames = { "CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE" };
 #ifdef SIXTEEN04_HQ
 using StackFilter = sixteen04hq::StackFilter;           // a filter per stack voice: the chosen Surge model, 4 voices per SIMD
@@ -251,6 +251,9 @@ public:
     // the sequence's notes (OUTPUT on) for the CLAP wrapper's note-out port: on/off, channel, note, velocity
     std::function<void(bool, int, int, int)> noteOut_;
     int noteFrame() const { return noteFrame_; }               // the block frame of the note being sent (CLAP timestamps)
+    // parameters the engine changes itself (worker thread): the CLAP wrapper reports them to the host, which on the MPC
+    // hostNotify() does (on the desktop the VST2 callback is never set)
+    std::function<void(int)> paramOut_;
 #endif
     // Per destination: which sources reach it (through the IN jacks with that role) and at what depth.
     struct Routes { int n[kInRoles]; int src[kInRoles][kMaxFeeds]; float dep[kInRoles][kMaxFeeds]; bool jack[kInRoles]; bool used[kOutRoles]; };
@@ -990,12 +993,16 @@ public:
         if (index >= kVProxy0 && index < kVProxy0 + kNProxy)          // a VOICE control: through to the bus it shows
         { const int b = editBus(); psetq(busParam(b, index - kVProxy0), plain); touched_.fetch_or(1u << b); return; }
         if ((index >= kJackTap && index <= kUnpatch) || index == kSelType || index == kSelItem || index == kShowSwitches
-            || (index >= kRolePick && index <= kPickItem)) { patchControl(index, plain); return; }
+            || (index >= kRolePick && index <= kPickItem))
+        { if (onAudioThread()) deferPatch(index, plain); else patchControl(index, plain); return; }
         // A cable / colour / switch / depth / role written by the host (a saved state, automation): the side panel's
         // proxies follow at once, not at the worker's next pass - a state saved in between kept stale TYPE / ITEM
         // proxies, and loading it wrote them back over the selected jack's role (host_sim round trip, 2026-12-07).
         if ((index >= kCable0 && index < kOutJack0) || (index >= kOutRole0 && index < kSelType))
-        { std::lock_guard<std::mutex> lk(patchMu_); syncProxies(); return; }
+        {   // never lock on the audio thread (CLAP automation of a DEPTH): the worker syncs on its next pass
+            if (onAudioThread()) { deferPatch(-1, 0.0f); return; }
+            std::lock_guard<std::mutex> lk(patchMu_); syncProxies(); return;
+        }
         if (index >= kNoteIn0 && index < kNoteIn0 + kPages)          // NOTE ENTRY on a page (one page at a time)
         {
             const int p = index - kNoteIn0;
@@ -1007,7 +1014,7 @@ public:
         if (index >= kPaste0 && index < kPaste0 + kStages) { if (plain >= 0.5f) pasteReq_.store(index - kPaste0); return; }
         if (index == kStepBtn && plain >= 0.5f) stepReq_.store(true);
         if (index == kResetBtn && plain >= 0.5f) resetReq_.store(true);
-        if (index == kFollow && plain < 0.5f) followBase_ = -1;      // Follow Off: back to the Base Note
+        if (index == kFollow && plain < 0.5f) { followBase_ = -1; followPad_ = -1; }   // Follow Off: back to the Base Note
         int b = -1;                                                    // a bus's VOICE / STACK control moved
         if (index >= kBusVoice0 && index < kBusVoice0 + kBuses * kVP) b = (index - kBusVoice0) / kVP;
         else if (index >= kStack0 && index < kStack0 + kBuses * kSP) b = (index - kStack0) / kSP;
@@ -1107,6 +1114,7 @@ public:
 
     void process(mpc::ProcessContext& ctx) override
     {
+        audioThread_.store(std::this_thread::get_id(), std::memory_order_relaxed);
         noteFrame_ = 0;
         const auto cpuT0 = std::chrono::steady_clock::now();      // DSP load meter (log + SET STATUS), see cpuDone()
         struct CpuDone { Sixteen04* p; std::chrono::steady_clock::time_point t0; int n; ~CpuDone() { p->cpuDone(t0, n); } } cpuDone{ this, cpuT0, ctx.numFrames };
@@ -1130,7 +1138,7 @@ public:
         for (int i = 0; i < ctx.numMidiEvents; ++i)
         {
             const mpc::MidiEvent& e = ctx.midi[i];
-            if (e.isAllNotesOff()) { clearHeld(); allLinesOff(); trace('A', 0, 0); continue; }   // MPC panic / stop
+            if (e.isAllNotesOff()) { clearHeld(); allLinesOff(); releasePad(); trace('A', 0, 0); continue; }   // MPC panic / stop
             if (e.isNoteOff())
             {
                 // Echo of our own note-off, or the key coming up? An echo arrives shortly after WE ended that pitch.
@@ -1142,11 +1150,7 @@ public:
                 if (echoOffs_[nt] && (!held_[nt] || recentOff)) { --echoOffs_[nt]; trace('e', nt, 0); continue; }   // the echo's note-off
                 if (held_[nt] && --held_[nt] == 0 && --heldCount_ == 0) { pressure_ = 0.0f; if (getInt(kFollow) == 2) allLinesOff(); }   // presses - releases
                 trace('r', nt, 0);
-                if (padNote_ == e.note())
-                {
-                    if (voiceOwner_[padVoice_] == kPadOwner) { voices_[padVoice_].env.noteOff(); voices_[padVoice_].fenv.noteOff(); voiceOwner_[padVoice_] = kNoOwner; }
-                    padNote_ = -1; dCuts_.fetch_add(1);
-                }
+                if (padNote_ == e.note()) { releasePad(); dCuts_.fetch_add(1); }
                 continue;
             }
             if (e.isAftertouch()) { pressure_ = (float)e.data[1] / 127.0f; continue; }          // PRESSURE jack
@@ -1159,9 +1163,13 @@ public:
             trace('P', e.note(), e.velocity());
             const bool entry = noteInPage_.load(std::memory_order_relaxed) >= 0;   // NOTE ENTRY: the note goes to a fader
             if (entry) { const unsigned w = noteQW_.load(std::memory_order_relaxed); noteQ_[w % kNoteQ] = e.note(); noteQW_.store(w + 1, std::memory_order_release); }
-            if (getInt(kFollow) >= 1 && !entry) followBase_ = e.note();        // Hold / Gate: the sequence moves there
+            if (getInt(kFollow) >= 1 && !entry) { followBase_ = e.note(); followPad_ = e.note(); }   // Hold / Gate: the sequence moves there
             else if (getBool(kVoice))                                          // Follow = Off: play the Pad Bus voice
-            { padVoice_ = getInt(kPadBus) >= kBuses ? editBus_ : getInt(kPadBus); voiceOn(padVoice_, e.note(), e.velocity()); voiceOwner_[padVoice_] = kPadOwner; padNote_ = e.note(); }
+            {
+                const int b = getInt(kPadBus) >= kBuses ? editBus_ : getInt(kPadBus);
+                if (b != padVoice_) releasePad();                              // one pad voice: the old bus must not drone on
+                padVoice_ = b; voiceOn(padVoice_, e.note(), e.velocity()); voiceOwner_[padVoice_] = kPadOwner; padNote_ = e.note();
+            }
         }
 
         plan();                                                                // which line each step is on (cheap)
@@ -1289,9 +1297,10 @@ private:
     // transposes when all pages sit on the same note: "a mess"). Eugene's example, home A: bass A0 / part A2 /
     // high A3, C2 pressed -> C1 / C3 / C4.
     int followKey() const { return getInt(kBase) + 24; }
-    int base(int page) const
+    int base(int page) const { return baseFor(page, followBase_.load(std::memory_order_relaxed)); }
+    int baseFor(int page, int f) const
     {
-        const int f = followBase_.load(std::memory_order_relaxed), own = getInt(kPageBase0 + page) + kPageBaseLo;
+        const int own = getInt(kPageBase0 + page) + kPageBaseLo;
         if (f < 0) return own;
         if (!getBool(kPageLock0 + page)) return f;           // unlocked: the page starts on the key
         const int d = f - followKey();
@@ -1539,6 +1548,13 @@ private:
         return (long long)sr_;
     }
     void clearHeld() { for (auto& h : held_) h = 0; heldCount_ = 0; }
+    // every voice the pads own lets go (a pad's key-up, all-notes-off, the pad voice moving to another bus)
+    void releasePad()
+    {
+        for (int b = 0; b < kBuses; ++b)
+            if (voiceOwner_[b] == kPadOwner) { voices_[b].env.noteOff(); voices_[b].fenv.noteOff(); voiceOwner_[b] = kNoOwner; }
+        padNote_ = -1;
+    }
     // MIDI-in trace for the log: P key press, r key release, E echo note-on, e echo note-off, A all-notes-off.
     // Audio thread writes a ring; the worker reads it (a torn entry only garbles one log line).
     struct Ev { char kind; unsigned char note, vel, held; long long frame; };
@@ -2230,8 +2246,31 @@ private:
     // Worker: jack pictures, help line, side panel. Notifies only what changed.
     // The host hears the changes after patchMu_ is released (review 2026-12-08: calling back into the MPC while holding
     // the lock that the screen's parameter writes also take could deadlock, or stall the audio thread behind the host).
+    // PATCH writes the host made on the audio thread (review 2026-12-14: it must not wait on patchMu_), run here.
+    // One producer (the audio thread), one consumer (the worker); index -1 = re-sync the side panel's proxies.
+    bool onAudioThread() const { return audioThread_.load(std::memory_order_relaxed) == std::this_thread::get_id(); }
+    void deferPatch(int index, float plain)
+    {
+        const unsigned w = patchQW_.load(std::memory_order_relaxed);
+        if (w - patchQR_.load(std::memory_order_acquire) >= kPatchQ) return;    // full: dropped (never happens at 8 ms)
+        patchQ_[w % kPatchQ] = { index, plain };
+        patchQW_.store(w + 1, std::memory_order_release);
+    }
+    void runDeferredPatch()
+    {
+        unsigned r = patchQR_.load(std::memory_order_relaxed);
+        const unsigned w = patchQW_.load(std::memory_order_acquire);
+        for (; r != w; ++r)
+        {
+            const PatchReq q = patchQ_[r % kPatchQ];
+            if (q.index < 0) { std::lock_guard<std::mutex> lk(patchMu_); syncProxies(); }
+            else patchControl(q.index, q.plain);
+        }
+        patchQR_.store(r, std::memory_order_release);
+    }
     void patchWorker(int* lastOut, int* lastIn, int* lastView, int* lastSrc, int* lastNote, unsigned& lastSeq, std::string& lastInfo)
     {
+        runDeferredPatch();
         static constexpr int kMaxNotes = 3 * kJacks + kNProxy + kNSideProxies + 8;
         int toNotify[kMaxNotes]; int nn = 0;
         auto notify = [&](int i) { if (nn < kMaxNotes) toNotify[nn++] = i; };
@@ -2285,12 +2324,19 @@ private:
                 psetq(kPatchInfo, getInt(kPatchInfo) ? 0.0f : 1.0f); notify(kPatchInfo);
             }
         }
-        for (int i = 0; i < nn; ++i) notifyHostParameterChanged(toNotify[i]);
+        for (int i = 0; i < nn; ++i) hostNotify(toNotify[i]);
     }
 
     // --- NOTE ENTRY and stage COPY / PASTE (worker) ------------------------------------
-    void setN(int i, float v) { if (get(i) != v) { set(i, v); notifyHostParameterChanged(i); } }
-    void pulse(int i) { set(i, 0.0f); notifyHostParameterChanged(i); }   // a momentary button: the host must hear the 0
+    void hostNotify(int i)
+    {
+        notifyHostParameterChanged(i);
+#ifdef SIXTEEN04_DESKTOP
+        if (paramOut_) paramOut_(i);
+#endif
+    }
+    void setN(int i, float v) { if (get(i) != v) { set(i, v); hostNotify(i); } }
+    void pulse(int i) { set(i, 0.0f); hostNotify(i); }   // a momentary button: the host must hear the 0
     // A note into the page's fader: on the page's own BASE NOTE and range (FOLLOW is ignored while entering), folded by
     // octaves into the range.
     float faderFor(int note, int page) const
@@ -2314,7 +2360,7 @@ private:
         }
         for (int q = 0; q < kPages; ++q) setN(kNoteIn0 + q, q == p ? 1.0f : 0.0f);
         const int step = p >= 0 ? noteInStep_.load() + 1 : 0;
-        if (step != lastStep) { lastStep = step; set(kNoteStep, (float)step); notifyHostParameterChanged(kNoteStep); }
+        if (step != lastStep) { lastStep = step; set(kNoteStep, (float)step); hostNotify(kNoteStep); }
         const int c = copyReq_.exchange(-1);
         if (c >= 0) { pulse(kCopy0 + c); copySrc_ = copySrc_ == c ? -1 : c; }   // COPY again on the source = cancel
         const int t = pasteReq_.exchange(-1);
@@ -2392,7 +2438,7 @@ private:
             for (int s = 0; s < kStages; ++s)
             {
                 const int ph = phOut_[s].load(std::memory_order_relaxed);
-                if (ph != shown[s]) { shown[s] = ph; set(kPlayhead0 + s, (float)ph); notifyHostParameterChanged(kPlayhead0 + s); }
+                if (ph != shown[s]) { shown[s] = ph; set(kPlayhead0 + s, (float)ph); hostNotify(kPlayhead0 + s); }
             }
             // 2. a fader let go off the semitone grid settles onto the nearest tick (after 300 ms without change)
             const int q = getInt(kQuant);
@@ -2402,7 +2448,7 @@ private:
             for (int i = 0; i < kSteps; ++i)
             {
                 const float v = get(kPitch0 + i), shownV = semis ? std::round(v * (float)semis) / (float)semis : v;
-                if (std::fabs(get(kPitchShown0 + i) - shownV) > 1e-5f) { set(kPitchShown0 + i, shownV); notifyHostParameterChanged(kPitchShown0 + i); }
+                if (std::fabs(get(kPitchShown0 + i) - shownV) > 1e-5f) { set(kPitchShown0 + i, shownV); hostNotify(kPitchShown0 + i); }
             }
 #ifdef SIXTEEN04_DESKTOP
             // desktop: the host owns the faders' values (automation); the notes are quantized when they play anyway
@@ -2416,7 +2462,7 @@ private:
                 const float snapped = std::round(v * (float)semis) / (float)semis;
                 if (std::fabs(v - snapped) > 1e-4f && clock::now() - since[i] > std::chrono::milliseconds(300))
                 {
-                    set(kPitch0 + i, snapped); notifyHostParameterChanged(kPitch0 + i); seen[i] = snapped;
+                    set(kPitch0 + i, snapped); hostNotify(kPitch0 + i); seen[i] = snapped;
                 }
             }
             // 2b. shared-bus warnings per stage
@@ -2424,14 +2470,17 @@ private:
                 int sh[kStages], pl[kStages]; sharedBuses(sh, pl);
                 for (int st = 0; st < kStages; ++st)
                 {
-                    if (sh[st] != getInt(kStageShare0 + st)) { set(kStageShare0 + st, (float)sh[st]); notifyHostParameterChanged(kStageShare0 + st); }
+                    if (sh[st] != getInt(kStageShare0 + st)) { set(kStageShare0 + st, (float)sh[st]); hostNotify(kStageShare0 + st); }
                     for (int b = 0; b < kBuses; ++b)                  // the OUT page's matrix square
                         setN(kCellView0 + st * kBuses + b, (float)((getInt(kStageBus0 + st) == b ? 1 : 0)
                                                                    + 2 * ((sh[st] >> b & 1) ? 2 : (pl[st] >> b & 1) ? 1 : 0)));
                 }
             }
             // 3. note names under the faders follow Quantize / Base Note
-            const int bases = base(0) + 128 * (base(1) + 128 * (base(2) + 128 * base(3)));   // any page's base moved
+            // Keyed on the last PRESSED key, not followBase_: FOLLOW FEEDBACK moves that on every step, and a
+            // requestDisplayUpdate() per step closes an open preset list (review 2026-12-14).
+            const int fp = followPad_.load(std::memory_order_relaxed);
+            const int bases = baseFor(0, fp) + 128 * (baseFor(1, fp) + 128 * (baseFor(2, fp) + 128 * baseFor(3, fp)));   // any page's base moved
             if (q != lastQuant || bases != lastBase) { lastQuant = q; lastBase = bases; requestDisplayUpdate(); }
 
             // 4. diagnostics: SET page text + a log file in the plugin folder (read it back with mpc_remote.py export)
@@ -2476,7 +2525,7 @@ private:
                 xs[kMsgMax] = ss[kMsgMax] = 0;
                 { std::lock_guard<std::mutex> lk(diagMu_); changed = diagXport_ != xs || diagSteps_ != ss; diagXport_ = xs; diagSteps_ = ss; }
                 if (changed)
-                    for (int d : { (int)kDiagXport, (int)kDiagSteps }) { set(d, getInt(d) ? 0.0f : 1.0f); notifyHostParameterChanged(d); }
+                    for (int d : { (int)kDiagXport, (int)kDiagSteps }) { set(d, getInt(d) ? 0.0f : 1.0f); hostNotify(d); }
                 {
                     const unsigned head = evHead_.load();
                     if (head - evShown > 64) evShown = head - 64;
@@ -2514,6 +2563,7 @@ private:
     sixteen04::LinePlan plan_ = {};
     int voiceOwner_[kBuses] = { kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner, kNoOwner };
     std::atomic<int> followBase_{ -1 };   // written by the audio thread, read by the label worker
+    std::atomic<int> followPad_{ -1 };    // the same, but only from key presses (FEEDBACK leaves it): the labels' refresh key
     double ppq_ = 0.0, lastHostPpq_ = 0.0, lastBlk_ = 0.0, hw_ = 0.0;
     int frozen_ = 0;
     std::atomic<unsigned> dLoops_{ 0 };
@@ -2560,6 +2610,11 @@ private:
     double renderPpq_ = 0.0, barBeats_ = 4.0; bool renderPlaying_ = false;
     double segPpq_ = 0.0, segBlk_ = 0.0, cycleEnd_ = -1.0;       // this block's start and length in beats (playing)
     std::mutex patchMu_, msgMu_;
+    std::atomic<std::thread::id> audioThread_{};                 // the thread process() runs on
+    struct PatchReq { int index; float plain; };
+    static constexpr unsigned kPatchQ = 256;
+    PatchReq patchQ_[kPatchQ] = {};
+    std::atomic<unsigned> patchQW_{ 0 }, patchQR_{ 0 };
     int tooLong_ = 0; std::string tooLongLast_;                  // say(): messages over kMsgMax (tests)
     int armed_ = -1;                                      // the picked jack waiting for its other end (0..127), -1 none
     std::string patchMsg_ = "Tap an OUT or an IN to patch.", patchInfo_;

@@ -77,9 +77,12 @@ struct Plug
     const clap_host_t* host = nullptr;
     const clap_host_params_t* hostParams = nullptr;
     std::unique_ptr<Engine> eng;
-    int nParams = 0;                             // engine parameters; id nParams = PRESET
+    int nParams = 0;                             // engine parameters (ids 0 .. nParams-1)
+    // PRESET's CLAP id: fixed, outside the engine's range. Engine params are append-only, so an id of nParams would
+    // move with the next appended parameter and hand old Preset automation to it (review 2026-12-14).
+    static constexpr int kPresetId = 0x7FFF0000;
     std::vector<int> exposed;                    // the engine parameters the host sees (automatable ones), then PRESET
-    bool isExposed(int id) const { return id == nParams || (id >= 0 && id < nParams && eng->param(id).automatable); }
+    bool isExposed(int id) const { return id == kPresetId || (id >= 0 && id < nParams && eng->param(id).automatable); }
     double sr = 44100.0;
     std::vector<std::vector<float>> scratch;     // for outputs the host left out
     std::vector<mpc::MidiEvent> midi;
@@ -153,7 +156,7 @@ struct Plug
     double toHost(int i) const { return isFloat(i) ? (double)eng->getNormalised(i) : (double)eng->get(i); }
     void fromHost(int i, double v)
     {
-        if (i == nParams) { pendingProgram.store((int)std::lround(v)); if (host) host->request_callback(host); return; }
+        if (i == kPresetId) { pendingProgram.store((int)std::lround(v)); if (host) host->request_callback(host); return; }
         if (!isExposed(i)) return;                   // displays / patch state: the engine's own (saved in the state)
         if (isFloat(i)) eng->setNormalised(i, (float)v); else eng->set(i, (float)v);
     }
@@ -173,6 +176,8 @@ struct Plug
         eng->setProgram(prog);
         if (hostParams) hostParams->rescan(host, CLAP_PARAM_RESCAN_VALUES);
     }
+    // audio thread: never grows past what pInit reserved (no allocation in process); a flood beyond it is dropped
+    void pushMidi(const mpc::MidiEvent& m) { if (midi.size() < midi.capacity()) midi.push_back(m); }
     void handleEvent(const clap_event_header_t* h)
     {
         if (h->space_id != CLAP_CORE_EVENT_SPACE_ID) return;
@@ -184,14 +189,19 @@ struct Plug
                 fromHost((int)e->param_id, e->value);
                 break;
             }
-            case CLAP_EVENT_NOTE_ON: case CLAP_EVENT_NOTE_OFF:
+            case CLAP_EVENT_NOTE_ON: case CLAP_EVENT_NOTE_OFF: case CLAP_EVENT_NOTE_CHOKE:
             {
                 auto* e = reinterpret_cast<const clap_event_note_t*>(h);
-                if (e->key < 0 || e->key > 127) break;
                 const int ch = e->channel < 0 ? 0 : (e->channel & 15);
                 const bool on = h->type == CLAP_EVENT_NOTE_ON && e->velocity > 0.0;
-                midi.push_back(on ? mpc::MidiEvent::noteOn(ch, (int)e->key, std::max(1, (int)std::lround(e->velocity * 127.0)), (int)h->time)
-                                  : mpc::MidiEvent::noteOff(ch, (int)e->key, (int)h->time));
+                if (e->key < 0)
+                {   // a wildcard note-off / choke (key -1 = every key): the engine's all-notes-off, as MIDI CC 123
+                    if (!on) pushMidi(mpc::MidiEvent::cc(ch, 123, 0, (int)h->time));
+                    break;
+                }
+                if (e->key > 127) break;
+                pushMidi(on ? mpc::MidiEvent::noteOn(ch, (int)e->key, std::max(1, (int)std::lround(e->velocity * 127.0)), (int)h->time)
+                            : mpc::MidiEvent::noteOff(ch, (int)e->key, (int)h->time));
                 break;
             }
             case CLAP_EVENT_MIDI:
@@ -199,7 +209,7 @@ struct Plug
                 auto* e = reinterpret_cast<const clap_event_midi_t*>(h);
                 mpc::MidiEvent m; m.sampleOffset = (int)h->time; m.size = 3;
                 m.data[0] = e->data[0]; m.data[1] = e->data[1]; m.data[2] = e->data[2];
-                midi.push_back(m);
+                pushMidi(m);
                 break;
             }
             default: break;
@@ -214,11 +224,11 @@ bool pInit(const clap_plugin_t* p)
     s->eng = std::make_unique<Engine>();
     s->nParams = s->eng->numParams();
     for (int i = 0; i < s->nParams; ++i) if (s->eng->param(i).automatable) s->exposed.push_back(i);
-    s->exposed.push_back(s->nParams);
+    s->exposed.push_back(Plug::kPresetId);
     {   // remote-control pages: 8 knobs each, by parameter name (a missing name leaves the knob empty)
         std::map<std::string, int> byName;
         for (int i = 0; i < s->nParams; ++i) if (s->eng->param(i).automatable) byName[s->eng->param(i).name] = i;
-        byName["Preset"] = s->nParams;
+        byName["Preset"] = Plug::kPresetId;
         auto page = [&](const std::string& sec, const std::string& nm, std::vector<std::string> names) {
             Plug::Page pg; pg.section = sec; pg.name = nm;
             for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
@@ -243,11 +253,14 @@ bool pInit(const clap_plugin_t* p)
     }
     s->hostParams = static_cast<const clap_host_params_t*>(s->host->get_extension(s->host, CLAP_EXT_PARAMS));
     s->hostRemote = static_cast<const clap_host_remote_controls_t*>(s->host->get_extension(s->host, CLAP_EXT_REMOTE_CONTROLS));
-    s->midi.reserve(1024); s->notesOut.reserve(512);
+    s->midi.reserve(4096); s->notesOut.reserve(512);
+    // the engine's own changes (NOTE ENTRY, PASTE, the VOICE stand-ins...), from its worker thread
+    s->eng->paramOut_ = [s](int id) { if (id >= 0 && id < s->nParams && s->isExposed(id)) s->queue(0, id, s->toHost(id)); };
     s->eng->noteOut_ = [s](bool on, int ch, int note, int vel) { if (s->notesOut.size() < 512) s->notesOut.push_back({ on, ch, note, vel, (uint32_t)std::max(0, s->eng->noteFrame()) }); };
     return true;
 }
-void pDestroy(const clap_plugin_t* p) { Plug* s = Plug::of(p); s->gui.reset(); delete s; }
+// the engine first: its destructor joins the worker, which may still be reporting through paramOut_ into outQ
+void pDestroy(const clap_plugin_t* p) { Plug* s = Plug::of(p); s->gui.reset(); s->eng.reset(); delete s; }
 bool pActivate(const clap_plugin_t* p, double sr, uint32_t, uint32_t maxFrames)
 {
     Plug* s = Plug::of(p);
@@ -328,7 +341,7 @@ bool parInfo(const clap_plugin_t* p, uint32_t pos, clap_param_info_t* info)
     const uint32_t index = (uint32_t)s->exposed[pos];
     std::memset(info, 0, sizeof *info);
     info->id = index;
-    if ((int)index == s->nParams)
+    if ((int)index == Plug::kPresetId)
     {
         info->flags = CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_ENUM | CLAP_PARAM_IS_AUTOMATABLE;
         std::snprintf(info->name, sizeof info->name, "Preset");
@@ -336,7 +349,7 @@ bool parInfo(const clap_plugin_t* p, uint32_t pos, clap_param_info_t* info)
         info->min_value = 0; info->max_value = s->eng->numPrograms() - 1; info->default_value = 0;
         return true;
     }
-    if ((int)index > s->nParams) return false;
+    if ((int)index >= s->nParams) return false;
     const mpc::Param& q = s->eng->param((int)index);
     std::snprintf(info->name, sizeof info->name, "%s", q.name.c_str());
     std::snprintf(info->module, sizeof info->module, "%s", s->module((int)index).c_str());
@@ -354,13 +367,13 @@ bool parInfo(const clap_plugin_t* p, uint32_t pos, clap_param_info_t* info)
 bool parValue(const clap_plugin_t* p, clap_id id, double* v)
 {
     Plug* s = Plug::of(p);
-    if ((int)id == s->nParams) { *v = s->program; return true; }
+    if ((int)id == Plug::kPresetId) { *v = s->program; return true; }
     if (!s->isExposed((int)id)) return false;
     *v = s->toHost((int)id); return true;
 }
 std::string textOf(Plug* s, int id, double v)
 {
-    if (id == s->nParams) return s->eng->programName((int)std::lround(v));
+    if (id == Plug::kPresetId) return s->eng->programName((int)std::lround(v));
     const mpc::Param& q = s->eng->param(id);
     const float plain = q.kind == mpc::Param::Kind::Float ? q.toPlain((float)v) : (float)v;
     std::string t;
@@ -378,7 +391,7 @@ bool parFromText(const clap_plugin_t* p, clap_id id, const char* text, double* v
 {
     Plug* s = Plug::of(p);
     if (!s->isExposed((int)id)) return false;
-    if ((int)id == s->nParams)
+    if ((int)id == Plug::kPresetId)
     {
         for (int k = 0; k < s->eng->numPrograms(); ++k) if (std::strcmp(text, s->eng->programName(k)) == 0) { *v = k; return true; }
         return false;
@@ -488,7 +501,7 @@ bool rcGet(const clap_plugin_t* p, uint32_t i, clap_remote_controls_page_t* page
         for (int k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
         {
             const int prm = tabs.empty() ? -1 : tabs[(size_t)ti].qlinks[(size_t)order[i][k]];
-            page->param_ids[k] = s->isExposed(prm) && prm != s->nParams ? (clap_id)prm : CLAP_INVALID_ID;
+            page->param_ids[k] = s->isExposed(prm) && prm != Plug::kPresetId ? (clap_id)prm : CLAP_INVALID_ID;
         }
         return true;
     }
