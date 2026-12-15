@@ -94,7 +94,7 @@ constexpr int kSP = 5, kMaxStack = 16;                  // HQ builds: 16, like a
 constexpr int kSP = 5, kMaxStack = 8;
 #endif
 const char* const kVoiceCapNames[3] = { "4", "8", "16" };
-const char* const kVersionText = "0.3.1";             // keep in step with makeInfo().version and plugin.json
+const char* const kVersionText = "0.3.2";             // keep in step with makeInfo().version and plugin.json
 const std::vector<std::string> kModelNames = { "CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE" };
 #ifdef SIXTEEN04_HQ
 using StackFilter = sixteen04hq::StackFilter;           // a filter per stack voice: the chosen Surge model, 4 voices per SIMD
@@ -929,7 +929,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 301;                 // 0.3.1
+        i.version = 302;                 // 0.3.2
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
