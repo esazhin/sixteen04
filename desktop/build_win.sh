@@ -2,7 +2,7 @@
 # build_win.sh - Cross-compile Windows x86_64 Sixteen04.vst3 + Sixteen04.clap from Linux
 # using MinGW-w64 + clap-wrapper + static Windows Cairo/FreeType (zero external DLLs).
 #   sh desktop/build_win.sh           -> desktop/build-win/out/{CLAP,VST3}
-#   sh desktop/build_win.sh dist      -> also packages dist/Sixteen04-0.3.1-win64.zip
+#   sh desktop/build_win.sh dist      -> also packages dist/Sixteen04-0.3.2-win64.zip
 set -eu
 
 D=$(cd "$(dirname "$0")" && pwd)
@@ -29,7 +29,7 @@ echo "==> Checking PE DLL imports (must be standard Windows DLLs only):"
 x86_64-w64-mingw32-objdump -p "$VST3_BIN" | grep "DLL Name:" || true
 
 if [ "${1:-}" = "dist" ]; then
-  VER="0.3.1"
+  VER="0.3.2"
   STAGE="/tmp/sixteen04-win64-dist"
   SIB_EXT="$R/../ExciteBBD/external"
   rm -rf "$STAGE"
