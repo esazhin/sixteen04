@@ -86,6 +86,7 @@ int main()
     P q; for (int k = 0; k < 4; ++k) q.set(P::kPageUse0 + k, 1.0f);
     q.set(P::kPageBase0 + 1, 36 - kPageBaseLo); q.set(P::kFollow, 0.0f);
     q.set(P::kPitch0 + 17, 4.0f / 24.0f);                   // step 18: +4 (Init has every step on the base)
+    q.set(P::kPort, 1.0f);                                  // notes are watched at the MIDI port
     q.prepare(44100.0, 256);
     std::vector<int> sent; q.noteTap_ = [&](bool on, int n, int) { if (on) sent.push_back(n); };
     std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
@@ -97,7 +98,8 @@ int main()
         q.process(c);
     }
     CHECK(sent.size() > 32 && sent[0] == 60 && sent[16] == 36 && sent[17] == 40 && sent[32] == 60,
-          "chained pages should play page 2 two octaves down (%d %d %d %d)", sent[0], sent[16], sent[17], sent[32]);
+          "chained pages should play page 2 two octaves down (%d notes: %d %d %d %d)", (int)sent.size(),
+          sent.size() > 0 ? sent[0] : -1, sent.size() > 16 ? sent[16] : -1, sent.size() > 17 ? sent[17] : -1, sent.size() > 32 ? sent[32] : -1);
     {   // 0.3.0 FOLLOW FEEDBACK: each note played becomes the next FOLLOW key -> a rising pattern climbs, stays in C1..C7,
         // and NORMAL (or Follow Off) leaves the base alone.
         for (int fb : { 0, 1 })

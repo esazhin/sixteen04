@@ -26,6 +26,7 @@ static std::vector<Hit> play(P& p, int blocks, int padAt = -1, int pad = 0, doub
 {
     std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
     std::vector<Hit> hits;
+    p.set(P::kPort, 1.0f);                               // notes are watched at the MIDI port (off by default on the MPC)
     p.noteTap_ = [&](bool on, int n, int) { if (on) hits.push_back({ n, -1 }); };
     for (int b = 0; b < blocks; ++b)
     {

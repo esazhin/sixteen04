@@ -21,7 +21,7 @@ static int fails = 0;
 struct Run { std::vector<int> pos; std::vector<int> sounding; };   // per step fired: position, and whether a note started
 static Run play(std::function<void(P&, int)> edit, int blocks = 3000)
 {
-    P p; p.prepare(44100.0, 256);
+    P p; p.set(P::kPort, 1.0f); p.prepare(44100.0, 256);    // notes are watched at the MIDI port
     std::vector<std::vector<float>> buf(24, std::vector<float>(256)); std::vector<float*> o(24); for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
     Run r; int lastOn = 0;
     p.noteTap_ = [&](bool on, int, int) { if (on) ++lastOn; };

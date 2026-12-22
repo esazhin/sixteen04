@@ -76,6 +76,7 @@ def bus_block(b):  # the bus params the VOICE page shows, in the engine's stand-
 # item tap 1..16, the jack's own item in that group (0 = another group)
 P_ROLEPICK = P_VPROXY0 + len(bus_block(0))
 P_PICKOPEN, P_PICKGROUP, P_PICKITEM, P_PICKMARK = P_ROLEPICK + 1, P_ROLEPICK + 2, P_ROLEPICK + 3, P_ROLEPICK + 4
+P_PORTNOTICE = P_PICKMARK + 1     # MIDI OUT notice (0.4.0, MPC skin only): 0 hidden / 1 shown / 2 GOT IT (src: kPortNotice)
 # A tap on a jack's name opens the role picker over the bay: groups on the left, the group's roles on the right
 # (Eugene 2026-12-07: a list, not the knob pop-up; 2026-12-08: the MPC's MenuOverlay lists no names for any plugin -
 # the SDK's own Simple Synth too - so the skin draws the list itself).
@@ -1590,11 +1591,73 @@ def replacement_strings():
     blk = bus_block(0)
     rs += [(P_VPROXY0 + blk.index(p), v) for p, v in rs if p in blk]     # the VOICE stand-ins show bus 1's names
     rs += [(P_EDITBUS, ["Bus %d" % n for n in range(1, 9)])]
+    rs += [(P_PORTNOTICE, ["Hidden", "Shown", "Dismissed"])]
     out = [{"key": f"Parameter {p}", "value": v} for p, v in rs]
     for g in range(TOTAL):   # distinct fader stops: 25 for 2 OCT (the plain handle), 13 for 1 OCT (its own handle)
         out.append({"key": fader_handle(g, 2), "value": ["+%d" % k for k in range(25)]})
         out.append({"key": fader_handle(g, 1), "value": ["+%d" % k for k in range(13)]})
     return out
+
+# ---- MIDI OUT notice (0.4.0; BBrigadier's CPU notice) -------------------------------------------------------------
+# Shown over every tab while MIDI OUT is on, until GOT IT; then never again on this MPC (the engine's flag file).
+NOTICE_PANEL = (150, 44, 980, 540)                         # x y w h inside the 1280 x 628 tab
+NOTICE_BTN = (150 + 980 - 36 - 240, 44 + 540 - 28 - 60, 240, 60)
+NOTICE_TITLE = "MIDI OUT IS ON"
+NOTICE_BODY = [
+    ("p", "Sixteen04 now sends its notes out of its MIDI port, so other tracks and external gear can play them."),
+    ("h", "Set this track's MIDI input to your pads or controller, not to All."),
+    ("p", "With All, the track also hears Sixteen04's own notes: FOLLOW chases the sequence and GATE never closes."),
+    ("p", "Only using Sixteen04's own voices? Leave MIDI OUT off (SET page)."),
+]
+
+def wrap_text(d, text, f, width):
+    words, lines, cur = text.split(), [], ""
+    for w_ in words:
+        t = (cur + " " + w_).strip()
+        if d.textlength(t, font=f) <= width or not cur: cur = t
+        else: lines.append(cur); cur = w_
+    if cur: lines.append(cur)
+    return lines
+
+def make_port_notice(o):
+    im = Image.new("RGBA", (1280, 628), (6, 5, 6, 215))   # the page behind, dimmed
+    px, py, pw, ph = NOTICE_PANEL
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([px, py, px + pw, py + ph], 10, fill=PANEL + (255,), outline=ORANGE + (255,), width=3)
+    d.rectangle([px + 3, py + 3, px + pw - 3, py + 12], fill=ORANGE + (255,))          # the 1601's orange top strip
+    x, y, tw = px + 40, py + 40, pw - 80
+    d.text((x, y), NOTICE_TITLE, font=font(38), fill=ORANGE + (255,))
+    y += 66
+    fb, fh = font(24, bold=False), font(24)
+    for kind, text in NOTICE_BODY:
+        f = fh if kind == "h" else fb
+        for ln in wrap_text(d, text, f, tw):
+            d.text((x, y), ln, font=f, fill=(WHITE if kind == "h" else (205, 200, 192)) + (255,))
+            y += 34
+        y += 16
+    d.text((x, py + ph - 28 - 40), "Shown until GOT IT on this MPC.", font=font(18, bold=False), fill=GREY + (255,))
+    if y > NOTICE_BTN[1] - 6:
+        print(f"  port notice: text ends at {y}, the button starts at {NOTICE_BTN[1]}", file=sys.stderr)
+    im.save(o("port_notice.png"))
+    bw, bh = NOTICE_BTN[2], NOTICE_BTN[3]
+    for on in (True, False):
+        b = Image.new("RGBA", (bw, bh), (0, 0, 0, 0)); db = ImageDraw.Draw(b)
+        db.rounded_rectangle([0, 0, bw - 1, bh - 1], 8, fill=(255, 120, 60, 255) if on else ORANGE + (255,), outline=(255, 200, 160, 255), width=2)
+        text_c(db, (bw / 2, bh / 2 - 15), "GOT IT", font(28), (255, 255, 255, 255))
+        b.save(o(f"port_notice_btn_{'on' if on else 'off'}.png"))
+
+def port_notice_defs(local_defs):
+    """the notice as one local component: its picture eats every touch under it, GOT IT sets the param to 2"""
+    kids = [entry("panel", "Image", image("port_notice.png"), (0, 0, 1280, 628)),
+            entry("got it", "Button", {"version": 2, "onImage": "port_notice_btn_on.png", "offImage": "port_notice_btn_off.png",
+                                       "buttonId": 2, "numButtonsInGroup": 3, "handleName": "Data", "gestureBehaviour": "Instant"},
+                  NOTICE_BTN, focus="Yes")]
+    local_defs.append({"key": "port notice", "value": component(kids)})
+
+def port_notice_entry():
+    """on top of a tab: visible only while the PORT NOTICE param is 1 (shown)"""
+    return entry("port notice", "port notice", {"version": 1, "handleName": "Data"}, (0, 0, 1280, 628),
+                 hide=when(P_PORTNOTICE, 1, 3), remap=[{"key": "Data", "value": f"Parameter {P_PORTNOTICE}"}], show="Hide")
 
 def make_browser_image(path):
     """The MPC plugin browser's picture (Plugin Skins/browser_images/soundsmode.png, 270 x 110; docs/MPC_BROWSER_IMAGE.md):
@@ -1875,6 +1938,9 @@ def main():
     make_out_images(o)
     patch_defs(local_defs)
     tabs = [seq_tab(local_defs, pg) for pg in range(PAGES)] + [voice_tab(local_defs, 0)] + [fx_tab(), patch_tab(), set_tab(local_defs), out_tab(local_defs)]
+    if not DESKTOP:                                       # MIDI OUT notice over every tab (the desktop never shows it)
+        make_port_notice(o); port_notice_defs(local_defs)
+        for t in tabs: t["componentDefinition"]["componentsData"].append(port_notice_entry())
     knob = Obj([("version", 2), ("version", 1), ("actions", [action("Focus Lost", "Focus Lost", "Focus Lost")]),
                 ("overlayType", "Knob With Header"), ("scaleType", "Linear"), ("polarityType", "Unipolar"),
                 ("showMinusSign", True), ("handleName", "Data")])

@@ -94,7 +94,7 @@ constexpr int kSP = 5, kMaxStack = 16;                  // HQ builds: 16, like a
 constexpr int kSP = 5, kMaxStack = 8;
 #endif
 const char* const kVoiceCapNames[3] = { "4", "8", "16" };
-const char* const kVersionText = "0.3.2";             // keep in step with makeInfo().version and plugin.json
+const char* const kVersionText = "0.4.0";             // keep in step with makeInfo().version and plugin.json
 const std::vector<std::string> kModelNames = { "CLEAN", "OB 12", "OB 24", "LADDER", "DIODE", "K35", "WARM", "SURGE" };
 #ifdef SIXTEEN04_HQ
 using StackFilter = sixteen04hq::StackFilter;           // a filter per stack voice: the chosen Surge model, 4 voices per SIMD
@@ -350,6 +350,9 @@ public:
         // included, so the skin draws its own list over the bay): a tap on a jack's name, the picker (0 shut / 1 OUT /
         // 2 IN), the group it shows, a tap on one of its items, and which item is the jack's role (0 none, 1..16)
         kRolePick = kVProxy0 + kNProxy, kPickOpen, kPickGroup, kPickItem, kPickMark,
+        // PORT NOTICE (0.4.0, MPC only; BBrigadier's CPU notice): 0 hidden / 1 shown / 2 GOT IT tapped. The worker shows it
+        // while MIDI OUT is on until GOT IT, then port-notice-seen.txt in the plugin folder keeps it hidden on this MPC.
+        kPortNotice,
         kNumParams
     };
 
@@ -361,7 +364,11 @@ public:
         addParam(mpc::boolParam("stepbtn", "Step", false));
         addParam(mpc::boolParam("resetbtn", "Reset", false));
         addParam(mpc::boolParam("voice", "Voice", true));
-        addParam(mpc::boolParam("port", "MIDI Port", true));
+        #ifdef SIXTEEN04_DESKTOP
+        addParam(mpc::boolParam("port", "MIDI Port", true));     // desktop: the host's note output, never looped back
+#else
+        addParam(mpc::boolParam("port", "MIDI Port", false));    // MPC (0.4.0): off; on = PORT NOTICE (no echo filter)
+#endif
         { std::vector<std::string> notes; for (int n = 24; n <= 84; ++n) notes.push_back(noteName(n));
           addParam(mpc::choiceParam("base", "Follow Key", notes, 60 - 24)); }  // index 0 = note 24: FOLLOW's home note (2026-12-06; was the unused Base Note)
         addParam(mpc::choiceParam("quant", "Quantize Pitch", { "Free", "1 Oct", "2 Oct" }, 2));
@@ -551,10 +558,10 @@ public:
             quiet(mpc::intParam("pickgroup", "Role Group", 0, kInGroupCount - 1, 0));
             quiet(mpc::intParam("pickitem", "Role Pick", 0, 16, 0));
             quiet(mpc::intParam("pickmark", "Role Mark", 0, 16, 0));
+            quiet(mpc::choiceParam("portnotice", "Port Notice", { "Hidden", "Shown", "Dismissed" }, 0));
         }
         if (numParams() != kNumParams) std::fprintf(stderr, "Sixteen04: %d params added, enum says %d\n", numParams(), (int)kNumParams);
         addPrograms();
-        for (long long& t : sentOffAt_) t = -1;
         drive_.prepare(44100.0f); chorus_.prepare(44100.0f); delay_.prepare(44100.0f); reverb_.prepare(44100.0f); comb_.prepare(44100.0f); reverbEco_.prepare(44100.0f);   // until prepare()
 #ifndef SIXTEEN04_DESKTOP
         port_.open("Sixteen04", "Out");                     // (desktop: notes go to the host's note output instead)
@@ -929,7 +936,7 @@ public:
         i.name = "Sixteen04";
         i.vendor = "esazhin";
         i.uniqueId = MPC_FOURCC('E', 'S', '0', '4');
-        i.version = 302;                 // 0.3.2
+        i.version = 400;                 // 0.4.0
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 24;               // 12 stereo pairs: mix / buses 2-8 / sends 1-4
@@ -1012,6 +1019,12 @@ public:
         }
         if (index >= kCopy0 && index < kCopy0 + kStages) { if (plain >= 0.5f) copyReq_.store(index - kCopy0); return; }
         if (index >= kPaste0 && index < kPaste0 + kStages) { if (plain >= 0.5f) pasteReq_.store(index - kPaste0); return; }
+        if (index >= kCtl0 && index < kCtl0 + kSteps)                 // a step's CONTROL switch moved (see ctlOnWorker)
+        {
+            const int st = index - kCtl0; int cur = -1;
+            if (!ctlTouch_.compare_exchange_strong(cur, st) && cur != st) ctlTouch_.store(-2);
+        }
+        else if (index >= kCtlOn0 && index < kCtlOn0 + kSteps) ctlTouch_.store(-2);   // its on/off pill too: leave it be
         if (index == kStepBtn && plain >= 0.5f) stepReq_.store(true);
         if (index == kResetBtn && plain >= 0.5f) resetReq_.store(true);
         if (index == kFollow && plain < 0.5f) { followBase_ = -1; followPad_ = -1; }   // Follow Off: back to the Base Note
@@ -1141,13 +1154,7 @@ public:
             if (e.isAllNotesOff()) { clearHeld(); allLinesOff(); releasePad(); trace('A', 0, 0); continue; }   // MPC panic / stop
             if (e.isNoteOff())
             {
-                // Echo of our own note-off, or the key coming up? An echo arrives shortly after WE ended that pitch.
-                // (Live III 2026-12-05: a key-up taken for an echo left the key "held" and Follow = Gate free-ran with
-                // the MPC stopped, fed by its own echoes.) If a key-up is misread here, the real echo comes moments
-                // later and releases the key, so a key can never stay stuck.
                 const int nt = e.note() & 127;
-                const bool recentOff = sentOffAt_[nt] >= 0 && frames_ - sentOffAt_[nt] <= echoWindow();
-                if (echoOffs_[nt] && (!held_[nt] || recentOff)) { --echoOffs_[nt]; trace('e', nt, 0); continue; }   // the echo's note-off
                 if (held_[nt] && --held_[nt] == 0 && --heldCount_ == 0) { pressure_ = 0.0f; if (getInt(kFollow) == 2) allLinesOff(); }   // presses - releases
                 trace('r', nt, 0);
                 if (padNote_ == e.note()) { releasePad(); dCuts_.fetch_add(1); }
@@ -1156,10 +1163,9 @@ public:
             if (e.isAftertouch()) { pressure_ = (float)e.data[1] / 127.0f; continue; }          // PRESSURE jack
             if (e.status() == 0xA0) { pressure_ = (float)e.data[2] / 127.0f; continue; }        // poly pressure
             if (!e.isNoteOn()) continue;
-            if (isEcho(e.note(), e.velocity())) { dEchoes_.fetch_add(1); trace('E', e.note(), e.velocity()); continue; }   // our own note back
             dPadIn_.fetch_add(1);
             padCv_ = (float)(e.note() - 60) / 12.0f; padVel_ = (float)e.velocity() / 127.0f;     // PAD NOTE / PAD VEL jacks
-            if (held_[e.note() & 127]++ == 0) ++heldCount_;     // a count per key: an unrecognised echo of a held key is a second press
+            if (held_[e.note() & 127]++ == 0) ++heldCount_;     // a count per key (the same key pressed twice: released twice)
             trace('P', e.note(), e.velocity());
             const bool entry = noteInPage_.load(std::memory_order_relaxed) >= 0;   // NOTE ENTRY: the note goes to a fader
             if (entry) { const unsigned w = noteQW_.load(std::memory_order_relaxed); noteQ_[w % kNoteQ] = e.note(); noteQW_.store(w + 1, std::memory_order_release); }
@@ -1472,7 +1478,7 @@ private:
         const int vel = humanized(pm == 1 ? getInt(kAccent) : getInt(kVelocity));
         const int vb = busOf(pos) - 1;
         L.sent = getBool(kPort);
-        if (L.sent) { portNote(true, vb, note, vel); rememberSent(note, vel); }
+        if (L.sent) portNote(true, vb, note, vel);
         L.note = note; L.chan = vb;
         // FOLLOW FEEDBACK (Eugene 2026-12-05 found it by accident: NOTE REPEAT + the track hearing its own output made the
         // sequence run away upward, a pad pulling it back): the note just played is the next FOLLOW key, on purpose and
@@ -1481,50 +1487,23 @@ private:
         { int k = note; while (k > 96) k -= 12; while (k < 24) k += 12; followBase_.store(k, std::memory_order_relaxed); }
         if (getBool(kVoice) && vset(vb, kIdxBusVoice) >= 0.5f) { voiceOn(vb, note, vel, pm == 1); voiceOwner_[vb] = l; L.voice = vb; }
     }
-    // If the plugin's track listens to all MIDI inputs it also hears "Sixteen04 Out". A note-on with the
-    // pitch AND velocity of a note we sent in the last 600 ms is that echo: ignore it (else Follow climbs
-    // octaves and the echo's note-off cuts the voice). Each sent note excuses ONE echo, so a pad pressed on
-    // a note the pattern also plays still counts (2026-12-04: Follow ignored the 5th, which the pattern
-    // plays). The MPC hands every note to the plugin on channel 1, so channel can't tell them apart.
-    void rememberSent(int note, int vel) { sent_[sentHead_ & 31] = { note, vel, frames_, frames_ }; ++sentHead_; }
-    bool isEcho(int note, int vel)
-    {
-        // Long window only while echoes are actually arriving (track input = All); with the input on pads
-        // only, nothing comes back, and a pad on the same note/velocity just after a step must still count.
-        const long long window = echoWindow();
-        for (Sent& x : sent_)
-            if (x.note == note && x.vel == vel && x.at >= 0 && frames_ - x.at <= window)
-            {
-                x.at = -1;                                   // used up
-                lastEcho_ = frames_;
-                if (echoOffs_[note & 127] < 8) ++echoOffs_[note & 127];   // its note-off is an echo too
-                return true;
-            }
-        // With the MPC stopped, only Follow = Gate's free-run makes notes: anything matching one we sent in the
-        // last second is its echo, even beyond the window - so the free-run can never feed itself.
-        if (!hostWasPlaying_)
-            for (Sent& x : sent_)
-                if (x.note == note && x.vel == vel && x.when >= 0 && frames_ - x.when <= (long long)sr_)
-                {
-                    lastEcho_ = frames_;
-                    if (echoOffs_[note & 127] < 8) ++echoOffs_[note & 127];
-                    return true;
-                }
-        return false;
-    }
-
+    // NO ECHO FILTER (0.4.0, Eugene 2026-12-18). If the plugin's track listens to all MIDI inputs it also hears
+    // "Sixteen04 Out", its own notes. Up to 0.3.2 a note-on with the pitch and velocity of a note sent < 1 s earlier was
+    // dropped as that echo: a guess that also ate real presses (Bitwig: a duplicated clip's note, Follow = Gate went
+    // silent; the MPC: a pad or sequence event on the same note and velocity). Now MIDI OUT is off by default on the MPC
+    // and switching it on shows the PORT NOTICE (set the track's MIDI input to the pads); every note in is a note.
     void lineOff(int l)
     {
         Line& L = lines_[l];
         // a note-off only for a note that went out (review 2026-12-08: MIDI OUT off still sent offs), and always for one
         // that did, even if MIDI OUT was switched off since (no hanging notes on the gear)
-        if (L.note >= 0 && L.sent) { portNote(false, L.chan, L.note, 0); sentOffAt_[L.note & 127] = frames_; }
+        if (L.note >= 0 && L.sent) portNote(false, L.chan, L.note, 0);
         L.note = -1; L.sent = false;
         if (L.voice >= 0 && voiceOwner_[L.voice] == l) { voices_[L.voice].env.noteOff(); voices_[L.voice].fenv.noteOff(); voiceOwner_[L.voice] = kNoOwner; }
         L.voice = -1;
     }
     void allLinesOff() { for (int l = 0; l < kLines; ++l) lineOff(l); }
-    // Every note to the ALSA port goes through here (tests watch it to play the MPC's echo back).
+    // Every note to the ALSA port goes through here (tests watch it).
 #ifdef SIXTEEN04_DESKTOP
     void portNote(bool on, int ch, int note, int vel) { if (noteOut_) noteOut_(on, ch, note, vel); if (noteTap_) noteTap_(on, note, vel); }
 #else
@@ -1537,16 +1516,6 @@ private:
         if (noteTap_) noteTap_(on, note, vel);
     }
 #endif
-    // How late an echo may arrive: long only while echoes are actually arriving (track input = All).
-    long long echoWindow() const
-    {
-        const bool echoing = lastEcho_ >= 0 && frames_ - lastEcho_ < (long long)(2.0f * sr_);
-        // A full second: an echo taken for a key press makes Follow chase the sequence's own notes and holds Gate
-        // open (Live III 2026-12-05). Only a pad with the exact pitch AND velocity of a note we sent < 1 s ago is
-        // mistaken for its echo, and each sent note excuses one echo only.
-        (void)echoing;
-        return (long long)sr_;
-    }
     void clearHeld() { for (auto& h : held_) h = 0; heldCount_ = 0; }
     // every voice the pads own lets go (a pad's key-up, all-notes-off, the pad voice moving to another bus)
     void releasePad()
@@ -1555,7 +1524,7 @@ private:
             if (voiceOwner_[b] == kPadOwner) { voices_[b].env.noteOff(); voices_[b].fenv.noteOff(); voiceOwner_[b] = kNoOwner; }
         padNote_ = -1;
     }
-    // MIDI-in trace for the log: P key press, r key release, E echo note-on, e echo note-off, A all-notes-off.
+    // MIDI-in trace for the log: P key press, r key release, A all-notes-off.
     // Audio thread writes a ring; the worker reads it (a torn entry only garbles one log line).
     struct Ev { char kind; unsigned char note, vel, held; long long frame; };
     void trace(char kind, int note, int vel)
@@ -2383,6 +2352,47 @@ private:
 
     // --- playhead LEDs --------------------------------------------------------
     // The audio thread only stores the steps; a worker reports them to the MPC (never host calls from process()).
+    // PORT NOTICE (worker): shown while MIDI OUT is on, until GOT IT; then a flag file keeps it hidden on this MPC
+    // (a project or preset putting another value back is corrected here). An update replaces the plugin folder, so the
+    // notice comes back once after each install. Desktop: always hidden (a CLAP host never loops our notes back).
+    void portNoticeWorker()
+    {
+        static std::atomic<int> seen{ -1 };                   // every instance in the process: -1 not looked yet, 0 no flag file, 1 seen
+#ifdef SIXTEEN04_DESKTOP
+        const int want = 0;
+#else
+        const std::string folder = mpc::pluginFolder();
+        const std::string flag = folder.empty() ? std::string() : folder + "/port-notice-seen.txt";
+        if (seen.load() < 0)
+        {
+            FILE* f = flag.empty() ? nullptr : std::fopen(flag.c_str(), "r");
+            seen.store(f ? 1 : 0);
+            if (f) std::fclose(f);
+        }
+        if (seen.load() == 0 && getInt(kPortNotice) == 2)
+        {
+            seen.store(1);                                        // until the MPC app restarts, even if the file can't be written
+            if (FILE* f = flag.empty() ? nullptr : std::fopen(flag.c_str(), "w"))
+            {
+                std::fputs("Sixteen04: the MIDI OUT notice was dismissed. Delete this file to see it again.\n", f);
+                std::fclose(f);
+            }
+        }
+        const int want = (seen.load() == 0 && getBool(kPort)) ? 1 : 0;
+#endif
+        if (getInt(kPortNotice) != want) { set(kPortNotice, (float)want); hostNotify(kPortNotice); }
+    }
+    // Moving a step's CONTROL switch turns its control on (2026-12-20: switches were set to SKIP / RESET and all
+    // 16 steps kept playing - the switch only counts once its step number is red, and the switch is drawn lit either
+    // way). Only a lone switch counts: a preset or project load moves many switches and pills at once, so a touch
+    // acts after a quiet worker cycle with nothing else touched since (a burst split across cycles stays "several").
+    void ctlOnWorker()
+    {
+        const int t = ctlTouch_.exchange(-1);
+        if (t != -1) { ctlPending_ = (ctlPending_ == -1 || ctlPending_ == t) ? t : -2; return; }
+        const int s = ctlPending_; ctlPending_ = -1;
+        if (s >= 0 && !getBool(kCtlOn0 + s)) { set(kCtlOn0 + s, 1.0f); hostNotify(kCtlOn0 + s); }
+    }
     void workerLoop()
     {
         using clock = std::chrono::steady_clock;
@@ -2434,6 +2444,8 @@ private:
         {
             patchWorker(pOut, pIn, pView, pSrc, pNote, pSeq, pInfo);
             editWorker(noteStepShown);
+            portNoticeWorker();
+            ctlOnWorker();
             // 1. playhead LEDs, one per stage
             for (int s = 0; s < kStages; ++s)
             {
@@ -2511,9 +2523,9 @@ private:
                 }
                 const int wmin = wGapMin_.exchange(1 << 30), wmax = wGapMax_.exchange(0), cmax = wCallMaxUs_.exchange(0);
                 char phs[kStages + 1]; for (int s = 0; s < kStages; ++s) phs[s] = (char)('0' + shown[s]); phs[kStages] = 0;
-                std::snprintf(st, sizeof st, "steps %u loops %u gap %d-%dms real %d-%dms call max %.1f/%.1fms echo %u pad %u cut %u ph %s",
+                std::snprintf(st, sizeof st, "steps %u loops %u gap %d-%dms real %d-%dms call max %.1f/%.1fms pad %u cut %u ph %s",
                               dSteps_.load(), dLoops_.load(), dGapMin_.load(), dGapMax_.load(), wmin == (1 << 30) ? 0 : wmin, wmax,
-                              cmax / 1000.0, dBlockUs_.load() / 1000.0, dEchoes_.load(), dPadIn_.load(), dCuts_.load(), phs);
+                              cmax / 1000.0, dBlockUs_.load() / 1000.0, dPadIn_.load(), dCuts_.load(), phs);
                 // Not requestDisplayUpdate(): the MPC answers it by rebuilding an open preset list, which closed and
                 // reopened every 500 ms (Eugene 2026-12-05). Instead flip the two diagnostic params, only when their
                 // text changed, so just those labels re-read their text.
@@ -2533,7 +2545,7 @@ private:
                     for (; evShown != head; ++evShown)
                     {
                         const Ev& v = evs_[evShown & 63]; char b[40];
-                        std::snprintf(b, sizeof b, " %c%d%s%d h%d", v.kind, v.note, v.kind == 'P' || v.kind == 'E' ? "v" : "", v.kind == 'P' || v.kind == 'E' ? v.vel : 0, v.held);
+                        std::snprintf(b, sizeof b, " %c%d%s%d h%d", v.kind, v.note, v.kind == 'P' ? "v" : "", v.kind == 'P' ? v.vel : 0, v.held);
                         line += b;
                     }
                     if (!line.empty() && !logPath.empty()) evLog.pending.push_back(tag + " midi in:" + line + std::string(" | follow ") + std::to_string(getInt(kFollow)) + " held " + std::to_string(heldCount_.load()));
@@ -2569,25 +2581,21 @@ private:
     std::atomic<unsigned> dLoops_{ 0 };
     int padNote_ = -1, padVoice_ = 0, editBus_ = 0;
     float lastVProxy_[kNProxy] = {};                             // VOICE stand-ins as the host last heard them (worker)
+    std::atomic<int> ctlTouch_{ -1 };                      // CONTROL switch touched: -1 none, step, -2 several (any thread)
+    int ctlPending_ = -1;                                   // worker only
     std::atomic<unsigned> touched_{ 0u };                  // buses whose VOICE / STACK params moved (any thread)
     unsigned char held_[128] = {};                        // per key: note-ons minus note-offs (0 = up)
     std::atomic<int> heldCount_{ 0 };                        // audio thread writes, the log reads
-    struct Sent { int note = -1; int vel = -1; long long at = -1; long long when = -1; };   // at: -1 once used; when: sent
-    unsigned char echoOffs_[128] = {};
-    long long sentOffAt_[128] = { -1 };
     std::function<void(bool, int, int)> noteTap_;          // tests only
     Ev evs_[64] = {};
-    std::atomic<unsigned> evHead_{ 0 };                   // when our port last ended each pitch (echo vs key-up)
-    long long lastEcho_ = -1;
-    Sent sent_[32];
+    std::atomic<unsigned> evHead_{ 0 };
     long long lastStepFrame_ = -1;
     std::atomic<int> dGapMin_{ 0 }, dGapMax_{ 0 };
     std::atomic<int> wGapMin_{ 1 << 30 }, wGapMax_{ 0 }, wCallMaxUs_{ 0 }, dBlockUs_{ 0 };
     long long lastCallUs_ = 0, lastStepUs_ = 0;
-    unsigned sentHead_ = 0;
     long long frames_ = 0;
     int noteFrame_ = 0;                                       // the block frame of the notes being sent (desktop CLAP timestamps)
-    std::atomic<unsigned> dEchoes_{ 0 }, dPadIn_{ 0 }, dCuts_{ 0 };
+    std::atomic<unsigned> dPadIn_{ 0 }, dCuts_{ 0 };
     std::atomic<bool> dValid_{ false }, dPlaying_{ false }, dPpqValid_{ false };
     std::atomic<double> dHostPpq_{ 0.0 }, dBpm_{ 0.0 }, dOwnPpq_{ 0.0 };
     std::atomic<unsigned> dSteps_{ 0 }, dHostMoves_{ 0 };

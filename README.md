@@ -30,6 +30,9 @@ faders with three-position switches above them, grown to four pages of 16 steps 
 * **OUT**: where every part goes: stage-to-bus matrix, voice on/off and level per bus, MIDI channel per bus, page
   base notes and modes.
 * **MIDI out**: the sequence on its own MIDI port (one channel per bus), to drive other tracks or outboard gear.
+  On the MPC it is off by default (SET page, MIDI OUT). When you switch it on, a notice asks you to set the track's MIDI
+  input to your pads or controller, not to All: with All the track also hears Sixteen04's own notes, and FOLLOW
+  chases them. In a desktop host MIDI OUT is on by default (the notes go to the host's note output).
 * **Presets**: Init, original demos (Mission, Dream Wings, Patchbay Madness, Acid Wings, Sixteen Voices) and
   arrangements of public-domain classics (Bach, Pachelbel, Beethoven, Grieg).
 

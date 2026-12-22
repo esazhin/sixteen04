@@ -20,7 +20,13 @@ run "04 line timing" "$OUT/lines_timing"
 g++ -std=c++17 -O1 $INC4 fx_test.cpp -o "$OUT/fx_test" -ldl -lpthread
 run "04 send effects" "$OUT/fx_test"
 g++ -std=c++17 -O1 $INC4 gate_test.cpp -o "$OUT/gate_test" -ldl -lpthread
-run "04 gate / echoes" "$OUT/gate_test"
+run "04 gate" "$OUT/gate_test"
+g++ -std=c++17 -O1 $INC4 retrigger_test.cpp -o "$OUT/retrigger_test" -ldl -lpthread
+run "04 gate retrigger (same note and velocity as the sequence)" "$OUT/retrigger_test"
+g++ -std=c++17 -O1 $INC4 portnotice_test.cpp -o "$OUT/portnotice_test" -ldl -lpthread
+run "04 MIDI OUT default + port notice" "$OUT/portnotice_test"
+g++ -std=c++17 -O1 $INC4 ctlon_test.cpp -o "$OUT/ctlon_test" -ldl -lpthread
+run "04 CONTROL switch turns its step on" "$OUT/ctlon_test"
 g++ -std=c++17 -O1 $INC4 stack_test.cpp -o "$OUT/stack_test" -ldl -lpthread
 run "04 voice stack" "$OUT/stack_test"
 g++ -std=c++17 -O1 $INC4 mute_test.cpp -o "$OUT/mute_test" -ldl -lpthread
@@ -75,7 +81,7 @@ g++ $HQF fxsleep_test.cpp -o "$OUT/fxsleep" -ldl -lpthread
 run "04 send effects sleep on silence and wake with sound (HQ)" "$OUT/fxsleep"
 g++ $INC4 -std=c++17 -O1 fxsleep_test.cpp -o "$OUT/fxsleep_eco" -ldl -lpthread
 run "04 send effects sleep on silence and wake with sound (MPC-only build)" "$OUT/fxsleep_eco"
-for t in fx_test stack_test preset_test; do
+for t in fx_test stack_test preset_test retrigger_test portnotice_test ctlon_test; do
   g++ $HQF -DSIXTEEN04_DESKTOP=1 $t.cpp -o "$OUT/${t}_desk" -ldl -lpthread
   run "04 $t (desktop)" "$OUT/${t}_desk"
 done

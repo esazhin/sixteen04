@@ -1,5 +1,6 @@
-// gate_test.cpp - Follow = Gate never free-runs on after the key is released, even with the plugin's own notes
-// echoing back into its input (track input = All), released at any moment; MPC stop, RESET and all-notes-off clear it.
+// gate_test.cpp - Follow = Gate never free-runs on after the key is released, released at any moment; MPC stop, RESET
+// and all-notes-off clear it. MIDI OUT on, track input = pads (0.4.0: no echo filter; the PORT NOTICE asks for this
+// routing): the port's notes are watched but never fed back. `lag` is kept as a spread of release timings.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -19,17 +20,18 @@ using P = Sixteen04;
 static int fails = 0, cases = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++fails; if (fails < 20) { std::printf("FAIL: "); std::printf(__VA_ARGS__); std::printf("\n"); } } } while (0)
 
-// The port is closed in tests, so echo what doStep "sent": watch each line's note and feed it back after `lag` blocks.
+// The port is closed in tests: noteTap_ sees what doStep "sent". With `loop` (track input = All) it is fed back after
+// `lag` blocks - only used to show that MIDI OUT off sends nothing to loop.
 struct Rig
 {
     P p; int block = 256; std::vector<std::vector<float>> buf; std::vector<float*> o;
     std::deque<std::pair<int, mpc::MidiEvent>> echo;   // (block due, event)
     long blk = 0; bool playing = false; double ppq = 0;
     Rig() : buf(24, std::vector<float>(256)), o(24) { for (int c = 0; c < 24; ++c) o[c] = buf[c].data();
-                p.set(P::kFollow, 2.0f); p.prepare(44100.0, 256);
-                p.noteTap_ = [this](bool on, int n, int v) {   // the MPC plays every port note back into the input
-                    echo.push_back({ blk + lagNow, on ? mpc::MidiEvent::noteOn(0, n, v) : mpc::MidiEvent::noteOff(0, n) }); }; }
-    int lagNow = 0;
+                p.set(P::kFollow, 2.0f); p.set(P::kPort, 1.0f); p.prepare(44100.0, 256);
+                p.noteTap_ = [this](bool on, int n, int v) {   // track input = All: the MPC plays every port note back
+                    if (loop) echo.push_back({ blk + lagNow, on ? mpc::MidiEvent::noteOn(0, n, v) : mpc::MidiEvent::noteOff(0, n) }); }; }
+    int lagNow = 0; bool loop = false;
     void run(std::vector<mpc::MidiEvent> in, int lag)
     {
         lagNow = lag;
@@ -80,17 +82,18 @@ int main()
                 for (int b = 0; b < 20; ++b) r.run({}, lag);                       // let the last echoes land
                 released = true;
                 for (int b = 0; b < 300; ++b) r.run({}, lag);
-                CHECK(notesAfter == 0, "PLAYING lag %d vel %d rel %d: %d notes after release (held %d, C3 count %d, echoOffs %d)",
-                      lag, vel, rel, notesAfter, r.p.heldCount_.load(), r.p.held_[60], r.p.echoOffs_[60]);
+                CHECK(notesAfter == 0, "PLAYING lag %d vel %d rel %d: %d notes after release (held %d, C3 count %d)",
+                      lag, vel, rel, notesAfter, r.p.heldCount_.load(), r.p.held_[60]);
             }
-    {   // no echo at all (track input = pads only): Gate still starts on a press and stops on release
-        ++cases; Rig r; r.p.noteTap_ = nullptr;
+    {   // MIDI OUT off with track input = All: nothing goes out, so nothing comes back; Gate starts and stops
+        ++cases; Rig r; r.loop = true; r.p.set(P::kPort, 0.0f);
         r.run({ mpc::MidiEvent::noteOn(0, 64, 100) }, 0);
         for (int b = 0; b < 60; ++b) r.run({}, 0);
-        CHECK(r.p.lines_[0].steps > 2, "pads only: Gate never started");
+        CHECK(r.p.lines_[0].steps > 2, "MIDI OUT off: Gate never started");
+        CHECK(r.echo.empty(), "MIDI OUT off: notes went out");
         r.run({ mpc::MidiEvent::noteOff(0, 64) }, 0);
         const unsigned s0 = r.p.lines_[0].steps; for (int b = 0; b < 200; ++b) r.run({}, 0);
-        CHECK(r.p.lines_[0].steps == s0, "pads only: Gate did not stop on release");
+        CHECK(r.p.lines_[0].steps == s0, "MIDI OUT off: Gate did not stop on release");
     }
     {   // MPC play then stop with a key "stuck": the stop clears it
         ++cases; Rig r; r.playing = true;
